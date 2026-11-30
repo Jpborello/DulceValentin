@@ -96,10 +96,10 @@ export default function PosTab({ products = [], orders = [], onRefresh }) {
   const [preventaNotice, setPreventaNotice] = useState('');
 
   // Vendedoras (tabla staff): la venta de sección queda a su nombre.
+  // No persistimos la vendedora en localStorage para evitar que quede
+  // seleccionada por error toda la tarde y se le asignen ventas ajenas.
   const [sellers, setSellers] = useState([]);
-  const [selectedSellerId, setSelectedSellerId] = useState(() => {
-    try { return localStorage.getItem('dv_pos_seller') || ''; } catch { return ''; }
-  });
+  const [selectedSellerId, setSelectedSellerId] = useState('');
   // Cajas de sección (configuración) y ventas pendientes de cobro (lista en vivo).
   const [sections, setSections] = useState([]);
   const [sellersWithCode, setSellersWithCode] = useState([]);
@@ -108,7 +108,6 @@ export default function PosTab({ products = [], orders = [], onRefresh }) {
 
   const selectSeller = (id) => {
     setSelectedSellerId(id);
-    try { localStorage.setItem('dv_pos_seller', id); } catch {}
   };
 
   // Gestor de códigos de barra
@@ -573,6 +572,9 @@ export default function PosTab({ products = [], orders = [], onRefresh }) {
       setClientDni('');
       setClientPhone('');
       setDiscount('');
+      if (posSection === 'caja_principal') {
+        setSelectedSellerId('');
+      }
       setCashGiven('');
       setLoadedTickets([]);
       playBeep(1200, 'sine', 0.15);

@@ -524,11 +524,16 @@ export async function POST(req) {
         }
       }
 
-      // Libro de ventas por vendedora (comisiones, ranking): un movimiento por venta.
+      // Libro de ventas por vendedora (/ventas): solo se registra automáticamente
+      // para preventas cobradas de sección (#LOC- / DV-PRE-) o cuando el cliente
+      // lo pide explícitamente (syncToLedger: true). Las ventas sueltas del POS
+      // (#DV-) no se auto-duplican en seller_sales para evitar doble carga con /ventas.
       const saleDate = argentinaDay(now);
       const ledgerRows = [
         ...claimed.filter((t) => t.seller_id && t.net > 0).map((t) => ({ seller_id: t.seller_id, amount: t.net, id: t.id, client: t.client_name })),
-        ...(looseOrder?.seller_id && looseOrder.total_amount > 0 ? [{ seller_id: looseOrder.seller_id, amount: looseOrder.total_amount, id: looseOrder.id, client: looseOrder.client_name }] : [])
+        ...(body.syncToLedger === true && looseOrder?.seller_id && looseOrder.total_amount > 0
+          ? [{ seller_id: looseOrder.seller_id, amount: looseOrder.total_amount, id: looseOrder.id, client: looseOrder.client_name }]
+          : [])
       ].map((r) => ({
         client_ref: crypto.randomUUID(),
         seller_id: r.seller_id,
