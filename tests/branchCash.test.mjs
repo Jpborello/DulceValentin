@@ -278,3 +278,26 @@ for(const webFirst of [true,false]) test('Última unidad de la variante · prime
   assert.equal(await scalar("select (stock_per_size#>>'{M,color_stock,rojo}')::int from products"),2);
   assert.equal(await scalar("select count(*)::int from branch_transfers"),webFirst?0:1);
 });
+
+import { loadSalesPages } from '../src/lib/loadSalesPages.mjs';
+
+test('Lectura por lotes conserva orden y limita concurrencia', async () => {
+  const sales = Array.from({length:10283}, (_, id) => ({id}));
+  let active = 0, peak = 0;
+  const rows = await loadSalesPages(first => ({
+    async range(a,b) {
+      peak = Math.max(peak, ++active);
+      await new Promise(resolve => setTimeout(resolve, a === 1000 ? 10 : 0));
+      active--;
+      return {data:sales.slice(a,b+1), count:first ? sales.length : null};
+    }
+  }));
+  assert.equal(peak,4);
+  assert.deepEqual(rows,sales);
+});
+
+test('El cierre rechaza páginas incompletas, duplicadas o fallidas', async () => {
+  for (const result of [{data:[],count:1},{data:[{id:1},{id:1}],count:2},{error:new Error('sin conexión')}]) {
+    await assert.rejects(loadSalesPages(() => ({range:async () => result})));
+  }
+});

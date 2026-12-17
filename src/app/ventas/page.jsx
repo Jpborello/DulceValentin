@@ -147,6 +147,7 @@ const writeQueue = (q) => {
 async function api(method, body, query = '') {
   const res = await adminFetch(`/api/ventas${query}`, {
     method,
+    ...(method === 'GET' ? { signal: AbortSignal.timeout(25000) } : {}),
     headers: { 'Content-Type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {})
   });
@@ -4157,6 +4158,7 @@ export default function VentasPage() {
       setAuthed(true);
     } catch (err) {
       if (err.status === 401 || err.status === 403) {
+        setData(null);
         setAuthed(false);
         setAuthError(err.status === 403 ? 'Este usuario no es de administración.' : '');
       } else {
@@ -4170,7 +4172,7 @@ export default function VentasPage() {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session) load();
       else setChecking(false);
-    });
+    }).catch(() => setChecking(false));
   }, [load]);
 
   // Cola sin conexion: reintenta al volver internet y cada 20 s.
@@ -4238,7 +4240,11 @@ export default function VentasPage() {
     setData(null);
   };
 
-  if (checking) return <div style={{ padding: '40px', textAlign: 'center' }}><Loader2 className="animate-spin" /></div>;
+  if (checking) return <div role="status" style={{ padding: '40px', textAlign: 'center' }}><Loader2 className="animate-spin" /><p>Cargando ventas y saldos de caja…</p></div>;
+  if (!data && loadError) return <div role="alert" style={{ padding: '40px', textAlign: 'center' }}>
+    <p>No se pudieron cargar las ventas. Revisá la conexión e intentá de nuevo.</p>
+    <button type="button" onClick={() => { setChecking(true); load(); }}>Reintentar</button>
+  </div>;
   if (!authed && !data) {
     return (
       <>

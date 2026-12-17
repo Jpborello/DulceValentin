@@ -369,7 +369,7 @@ export default function SupervisorPage() {
       setLoadError('');
     }
     try {
-      const res = await api(`/api/ventas?period=${period}&date=${date}&supervisor=1`);
+      const res = await api(`/api/ventas?period=${period}&date=${date}&supervisor=1`, { signal: AbortSignal.timeout(25000) });
       if (seq!==loadSequence.current) return;
       setData(res);
       setAuthed(true);
@@ -401,12 +401,13 @@ export default function SupervisorPage() {
       const userEmail = session?.user?.email?.toLowerCase();
       if (userEmail === SUPERVISOR_EMAIL) {
         setAuthed(true);
+        setChecking(false);
         loadData();
       } else {
         setAuthed(false);
         setChecking(false);
       }
-    });
+    }).catch(() => { setAuthed(false); setChecking(false); });
   }, [loadData]);
 
   // Tiempo real: cada venta, vale, pago o arqueo que se carga en /ventas

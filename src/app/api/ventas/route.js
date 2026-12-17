@@ -1,3 +1,4 @@
+import { loadSalesPages } from '@/lib/loadSalesPages.mjs';
 import { loadSupervisorBranches } from '@/lib/loadSupervisorBranches';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
@@ -257,7 +258,7 @@ async function fetchAllRows(buildQuery) {
 
 async function loadLedger(to) {
   const [sales, advances, payouts, rates, expenses] = await Promise.all([
-    fetchAllRows(() => db.from('seller_sales').select('*').lte('sale_date', to).order('created_at', { ascending: true })),
+    loadSalesPages(first => db.from('seller_sales').select('*', first ? { count: 'exact' } : {}).lte('sale_date', to).order('created_at').order('id')),
     fetchAllRows(() => db.from('seller_advances').select('*').lte('advance_date', to).order('created_at', { ascending: true })),
     fetchAllRows(() => db.from('seller_payouts').select('*').lte('paid_date', to).order('created_at', { ascending: true })),
     fetchAllRows(() => db.from('seller_commission_rates').select('seller_id, effective_date, pct').lte('effective_date', to).order('effective_date', { ascending: true })),
@@ -385,6 +386,12 @@ export async function GET(req) {
   const sellerId = searchParams.get('sellerId');
   const { from, to } = periodRange(period, date);
   const prev = previousRange(period, from);
+  const isSupervisor = searchParams.get('supervisor') === '1';
+  const branchReport = isSupervisor ? loadSupervisorBranches(db,from,to).catch(err => {
+    console.error('Supervisor: sucursales no disponibles',err.code || err.message);
+    return null;
+  }) : null;
+
 
   const { data: sellers, error: sellersErr } = await db
     .from('staff')
@@ -455,10 +462,11 @@ export async function GET(req) {
 
   const periodTransfers = consolidateTransferList(rawTransfers);
 
-  const [allAliases, attRes, gdriveRes] = await Promise.all([
+  const [allAliases, attRes, gdriveRes, { data: configRows }] = await Promise.all([
     loadAliases(date, ledger.sales),
     db.from('categories').select('id, name, subcategories').like('id', '_config_transfer_att_%'),
-    db.from('categories').select('name').eq('id', '_config_transfers_gdrive_url').maybeSingle()
+    db.from('categories').select('name').eq('id', '_config_transfers_gdrive_url').maybeSingle(),
+    db.from('categories').select('id,name,subcategories').in('id', [`_config_alias_day_${date}`, '_config_alias1', '_config_holder'])
   ]);
 
   // Resumen de transferencias por alias en el período
@@ -521,12 +529,7 @@ export async function GET(req) {
 
   let dailyAlias = null;
   try {
-    const { data: aliasRow } = await db
-      .from('categories')
-      .select('*')
-      .eq('id', `_config_alias_day_${date}`)
-      .maybeSingle();
-
+    const aliasRow = configRows?.find(row => row.id === `_config_alias_day_${date}`);
     if (aliasRow?.name) {
       let sub = aliasRow.subcategories;
       if (typeof sub === 'string') {
@@ -542,16 +545,8 @@ export async function GET(req) {
         bank: bank || ''
       };
     } else {
-      const { data: defaultRow } = await db
-        .from('categories')
-        .select('*')
-        .eq('id', '_config_alias1')
-        .maybeSingle();
-      const { data: holderRow } = await db
-        .from('categories')
-        .select('*')
-        .eq('id', '_config_holder')
-        .maybeSingle();
+      const defaultRow = configRows?.find(row => row.id === '_config_alias1');
+      const holderRow = configRows?.find(row => row.id === '_config_holder');
       dailyAlias = {
         alias: defaultRow?.name || 'dulce.valentin.rioja',
         limit: 1000000,
@@ -568,7 +563,6 @@ export async function GET(req) {
     };
   }
 
-  const isSupervisor = searchParams.get('supervisor') === '1';
   let supervisorData = null;
   if (isSupervisor) {
     const rows = (list, key) => list
@@ -602,12 +596,7 @@ export async function GET(req) {
       };
     });
 
-    let operations = null;
-    try {
-      operations = await loadSupervisorBranches(db,from,to);
-    } catch (err) {
-      console.error('Supervisor: sucursales no disponibles',err.code || err.message);
-    }
+    const operations = await branchReport;
     supervisorData = {
       operations,
       sales: rows(ledger.sales, 'sale_date'),
