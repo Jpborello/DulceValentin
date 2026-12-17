@@ -4,7 +4,7 @@ import { getVariantStock } from '@/lib/catalogData';
 // Logica compartida de las ventas del local (orders con channel = 'local'):
 // la usan la caja de vendedoras (/api/pos/sales) y la Caja Principal del
 // panel (/api/pos). El precio de cada renglon lo calcula siempre el servidor
-// (por mayor o por menor) y el stock se descuenta al armar la venta.
+// (por mayor o por menor) y el stock se descuenta al confirmar la venta.
 
 export const PRODUCT_COLUMNS = 'id, name, code, category, subcategory, price, wholesale_price, price_per_size, stock, stock_per_size, color_stock, sizes, colors, image_url, thumb_url, is_active';
 
@@ -14,21 +14,8 @@ export function randomLocalId(prefix = 'LOC') {
   return `${prefix}-${100000 + (n[0] % 900000)}`;
 }
 
-// En la base el medio de pago de seller_sales solo admite efectivo o
-// transferencia: tarjeta y otros cuentan como "transferencia" (no es efectivo).
-export const ledgerPaymentMethod = (method) => (method === 'efectivo' ? 'efectivo' : 'transferencia');
-
-export async function restoreLinesStock(supabaseAdmin, lines) {
-  await Promise.all((lines || []).map((l) => supabaseAdmin.rpc('restore_variant_stock', {
-    p_product_id: l.product.id,
-    p_size: l.product.selectedSize,
-    p_color: l.product.selectedColor,
-    p_qty: l.quantity
-  })));
-}
-
 // rawItems: [{ id, quantity, size, color, priceType: 'mayor' | 'menor' }]
-// Devuelve { lines, total } con el stock ya descontado, o { status, error }.
+// Devuelve { lines, total } sin modificar stock, o { status, error }.
 export async function buildLocalSaleLines(supabaseAdmin, rawItems) {
   const items = Array.isArray(rawItems) ? rawItems : [];
   if (items.length === 0) return { status: 400, error: 'La venta no tiene productos.' };
@@ -74,22 +61,6 @@ export async function buildLocalSaleLines(supabaseAdmin, rawItems) {
       variantKey: v.key,
       price_type: v.priceType
     });
-  }
-
-  // Descuento de stock (total + talle/color); si algo falla se devuelve.
-  const deducted = [];
-  for (const line of lines) {
-    const { data: ok, error } = await supabaseAdmin.rpc('decrement_variant_stock', {
-      p_product_id: line.product.id,
-      p_size: line.product.selectedSize,
-      p_color: line.product.selectedColor,
-      p_qty: line.quantity
-    });
-    if (error || ok === false) {
-      await restoreLinesStock(supabaseAdmin, deducted);
-      return { status: 409, error: `"${line.product.name}" se quedó sin stock. Revisá la venta.` };
-    }
-    deducted.push(line);
   }
 
   const total = lines.reduce((s, l) => s + l.product.unit_price * l.quantity, 0);

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, deny } from '@/lib/staffAuth';
-import { buildLocalSaleLines, restoreLinesStock, randomLocalId } from '@/lib/localSale';
+import { buildLocalSaleLines, randomLocalId } from '@/lib/localSale';
 import { getSectionFromRequest, findSellerByCode, sectionLabel } from '@/lib/posSections';
 
 // Pantalla de la caja de sección (/seccion). La PC no inicia sesión: manda
@@ -112,14 +112,14 @@ export async function POST(req) {
     commission_pct: Number(seller.commission_pct) || 0
   };
 
-  let { error: insertErr } = await supabaseAdmin.from('orders').insert(sale);
+  let { error: insertErr } = await supabaseAdmin.rpc('pos_commit', { new_sale: sale });
   if (insertErr?.code === '23505') {
     sale.id = randomLocalId('LOC');
-    ({ error: insertErr } = await supabaseAdmin.from('orders').insert(sale));
+    ({ error: insertErr } = await supabaseAdmin.rpc('pos_commit', { new_sale: sale }));
   }
+  if (insertErr?.code === 'P4001') return deny(409, 'Stock insuficiente. Actualiza la venta.');
   if (insertErr) {
     console.error('Caja de sección: error guardando la venta', insertErr);
-    await restoreLinesStock(supabaseAdmin, built.lines);
     return deny(500, 'No se pudo guardar la venta. Probá de nuevo.');
   }
 

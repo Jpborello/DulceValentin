@@ -91,7 +91,6 @@ export async function POST(req) {
   const built = await buildLocalSaleLines(supabaseAdmin, body.items);
   if (built.error) return deny(built.status, built.error);
   const { lines, total } = built;
-  const deducted = lines;
   const offlineNote = offlineId
     ? `[Venta sin conexión, cargada el ${new Date(offlineCreatedAt).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour12: false })}, subida por ${staff.name}]`
     : '';
@@ -115,26 +114,20 @@ export async function POST(req) {
     commission_pct: Number(seller.commission_pct) || 0
   };
 
-  let { error: insertErr } = await supabaseAdmin.from('orders').insert(sale);
+  let { error: insertErr } = await supabaseAdmin.rpc('pos_commit', { new_sale: sale });
   if (insertErr?.code === '23505' && offlineId) {
     // Dos envios simultaneos de la misma venta sin conexion: gano el otro.
-    // Se devuelve el stock de este y la venta que ya quedo guardada.
-    await Promise.all(deducted.map((l) => supabaseAdmin.rpc('restore_variant_stock', {
-      p_product_id: l.product.id, p_size: l.product.selectedSize, p_color: l.product.selectedColor, p_qty: l.quantity
-    })));
     const { data: existing } = await supabaseAdmin.from('orders').select(SALE_COLUMNS).eq('id', offlineId).maybeSingle();
     if (existing) return NextResponse.json({ sale: existing, duplicate: true });
     return deny(500, 'No se pudo guardar la venta. Probá de nuevo.');
   }
   if (insertErr?.code === '23505') {
     sale.id = randomSaleId();
-    ({ error: insertErr } = await supabaseAdmin.from('orders').insert(sale));
+    ({ error: insertErr } = await supabaseAdmin.rpc('pos_commit', { new_sale: sale }));
   }
+  if (insertErr?.code === 'P4001') return deny(409, 'Stock insuficiente. Actualiza la venta.');
   if (insertErr) {
     console.error('POS: error guardando la venta', insertErr);
-    await Promise.all(deducted.map((l) => supabaseAdmin.rpc('restore_variant_stock', {
-      p_product_id: l.product.id, p_size: l.product.selectedSize, p_color: l.product.selectedColor, p_qty: l.quantity
-    })));
     return deny(500, 'No se pudo guardar la venta. Probá de nuevo.');
   }
 

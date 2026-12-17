@@ -7,7 +7,7 @@
 
 export const OWNER_WHATSAPP = '5493412172269'; // Mica (dueña) — cierre de jornada
 
-const METHOD = { efectivo: 'Efectivo', transferencia: 'Transferencia' };
+const METHOD = { efectivo: 'Efectivo', transferencia: 'Transferencia', tarjeta: 'Tarjeta', otro: 'Otro' };
 const MONEY_FMT = '"$" #,##0;[Red]-"$" #,##0';
 const money = (n) => `${Number(n) < 0 ? '−' : ''}$${Math.abs(Number(n || 0)).toLocaleString('es-AR', { maximumFractionDigits: 2 })}`;
 const fmtDate = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -52,7 +52,7 @@ export async function downloadVentasExcel(data) {
   ws.getCell('A2').font = { italic: true, color: { argb: 'FF6B7280' } };
   const cols = [
     ['Vendedora', 24], ['Ventas', 9], ['Total vendido', 16], ['Efectivo', 15], ['Transferencia', 15],
-    ['% comisión', 12], ['Comisión', 14], ['Vales', 14], ['Pagado', 14], ['Saldo pendiente', 17]
+    ['% comisión', 12], ['Comisión', 14], ['Vales', 14], ['Pagado', 14], ['Saldo pendiente', 17], ['Tarjeta y otros', 18]
   ];
   cols.forEach(([, w], i) => { ws.getColumn(i + 1).width = w; });
   const header = ws.getRow(4);
@@ -61,15 +61,15 @@ export async function downloadVentasExcel(data) {
   const first = 5;
   data.sellers.forEach((s, i) => {
     const r = ws.getRow(first + i);
-    r.values = [s.name, s.salesCount, s.total, s.cash, s.transfer, Number(s.pct) / 100, s.commission, s.advances, s.paid, s.balance];
+    r.values = [s.name, s.salesCount, s.total, s.cash, s.transfer, Number(s.pct) / 100, s.commission, s.advances, s.paid, s.balance, Math.round((s.total - s.cash - s.transfer) * 100) / 100];
   });
   const last = first + data.sellers.length - 1;
   const totalRow = ws.getRow(last + 1);
-  totalRow.values = ['TOTAL', ...['B', 'C', 'D', 'E'].map((c) => ({ formula: `SUM(${c}${first}:${c}${Math.max(first, last)})` })), '', ...['G', 'H', 'I', 'J'].map((c) => ({ formula: `SUM(${c}${first}:${c}${Math.max(first, last)})` }))];
+  totalRow.values = ['TOTAL', ...['B', 'C', 'D', 'E'].map((c) => ({ formula: `SUM(${c}${first}:${c}${Math.max(first, last)})` })), '', ...['G', 'H', 'I', 'J', 'K'].map((c) => ({ formula: `SUM(${c}${first}:${c}${Math.max(first, last)})` }))];
   totalRow.font = { bold: true };
   totalRow.border = { top: { style: 'thin' } };
   for (let r = first; r <= last + 1; r++) {
-    ['C', 'D', 'E', 'G', 'H', 'I', 'J'].forEach((c) => { ws.getCell(`${c}${r}`).numFmt = MONEY_FMT; });
+    ['C', 'D', 'E', 'G', 'H', 'I', 'J', 'K'].forEach((c) => { ws.getCell(`${c}${r}`).numFmt = MONEY_FMT; });
     ws.getCell(`F${r}`).numFmt = '0.0%';
   }
   ws.getCell(`A${last + 3}`).font = { italic: true, size: 9, color: { argb: 'FF6B7280' } };
@@ -168,6 +168,7 @@ export function cierreText(data) {
     `💰 *Total vendido: ${money(t.total)}* (${t.count} ventas · ticket prom: ${avgTicket})`,
     `   • Efectivo: ${money(t.cash)}`,
     `   • Transferencia: ${money(t.transfer)}`,
+    `Tarjeta y otros: ${money(t.total - t.cash - t.transfer)}`,
     `🧾 Comisiones: ${money(t.commission)}`,
     `💸 Vales: ${money(t.advances)}`,
     `✅ Pagado a vendedoras: ${money(t.paid)}`,
@@ -455,6 +456,7 @@ export async function downloadSupervisorExcel({ data, period, date, supervisorDa
     ['Margen Neto del Local', netMargin, `${marginPct}% de retención comercial`],
     ['Recaudación en Efectivo', totals.cash, `${totals.total > 0 ? Math.round((totals.cash / totals.total) * 100) : 0}% del total`],
     ['Recaudación en Transferencias', totals.transfer, `${totals.total > 0 ? Math.round((totals.transfer / totals.total) * 100) : 0}% del total`],
+    ['Tarjeta y otros', totals.total - totals.cash - totals.transfer, ''],
     ['Comisiones Devengadas', totals.commission, 'A favor del personal'],
     ['Vales / Adelantos Entregados', totals.advances, 'Efectivo retirado'],
     ['Liquidaciones Pagadas', totals.paid, 'Comisiones ya saldadas'],
@@ -670,6 +672,7 @@ export function supervisorWhatsAppText({ data, period, date }) {
     `   • Operaciones: *${totals.salesCount}* · Ticket prom: *${avgTicket}*`,
     `   • 💵 Efectivo: *${money(totals.cash)}*`,
     `   • 💳 Transferencias: *${money(totals.transfer)}*`,
+    `Tarjeta y otros: ${money(totals.total - totals.cash - totals.transfer)}`,
     '',
     `💎 *MARGEN NETO LOCAL: ${money(netMargin)}* (${marginPct}% de retención)`,
     `🧾 *Comisiones personal:* ${money(totals.commission)}`,

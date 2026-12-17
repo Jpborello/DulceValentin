@@ -25,26 +25,9 @@ export async function POST(req) {
   if (staff.role === 'vendedora' && sale.seller_id !== staff.id) return deny(403, 'Solo podés cancelar tus ventas.');
   if (sale.status !== 'pendiente_cobro') return deny(409, 'Solo se pueden cancelar ventas que todavía no se cobraron.');
 
-  const { data: cancelled, error } = await supabaseAdmin
-    .from('orders')
-    .update({ status: 'cancelado' })
-    .eq('id', orderId)
-    .eq('status', 'pendiente_cobro')
-    .select('id')
-    .maybeSingle();
-  if (error) return deny(500, 'No se pudo cancelar.');
-  if (!cancelled) return deny(409, 'La venta ya no está pendiente.');
-
-  await Promise.all(
-    (sale.items || [])
-      .filter((it) => it?.product?.id && Number(it.quantity) > 0)
-      .map((it) => supabaseAdmin.rpc('restore_variant_stock', {
-        p_product_id: it.product.id,
-        p_size: it.product.selectedSize || null,
-        p_color: it.product.selectedColor || null,
-        p_qty: Number(it.quantity)
-      }))
-  );
+  const { error } = await supabaseAdmin.rpc('pos_commit', { cancel_id: orderId });
+  if (error?.code === 'P4002') return deny(409, 'La venta ya no esta pendiente.');
+  if (error) return deny(500, 'No se pudo confirmar la cancelacion y la devolucion de stock.');
 
   return NextResponse.json({ success: true });
 }

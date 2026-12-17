@@ -10,8 +10,7 @@
 -- con su marca de tiempo exacta (created_at timestamptz) y vendedora asignada.
 --
 -- Opcionalmente se asegura el índice para búsquedas ultra rápidas de transferencias por fecha:
--
--create index if not exists seller_sales_date_method_idx 
--  on public.seller_sales (sale_date, payment_method) 
--  where voided_at is null;
--
+
+create index if not exists seller_sales_date_method_idx
+  on public.seller_sales (sale_date, payment_method)
+  where voided_at is null;

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getStaff, supabaseAdmin, deny, argentinaDayRange, argentinaDay, parseOfflineDate } from '@/lib/staffAuth';
+import { getStaff, supabaseAdmin, deny, parseOfflineDate } from '@/lib/staffAuth';
 
 const METHODS = ['efectivo', 'transferencia'];
 
@@ -50,47 +50,14 @@ export async function POST(req) {
   const commissionAmount = Math.round(total * (Number(sale.commission_pct) || 0)) / 100;
   const paidAt = offlinePaidAt || new Date().toISOString();
 
-  // Solo si sigue pendiente: dos cajas no pueden cobrar la misma venta.
-  const { data: updated, error } = await supabaseAdmin
-    .from('orders')
-    .update({
-      status: 'cobrado',
-      payment_method: paymentMethod,
-      cash_received: cashReceived,
-      paid_at: paidAt,
-      cashier_id: staff.id,
-      commission_amount: commissionAmount
-    })
-    .eq('id', orderId)
-    .eq('status', 'pendiente_cobro')
-    .select('id')
-    .maybeSingle();
-  if (error) return deny(500, 'No se pudo registrar el cobro.');
-  if (!updated) return deny(409, 'Esta venta ya fue cobrada o cancelada.');
-
-  // Sincronización automática con /ventas (seller_sales):
-  // Si la venta tiene vendedora asignada, registramos el movimiento en el libro contable
-  // para que impacte de inmediato en su comisión, el ranking y el arqueo de caja.
-  if (sale.seller_id && total > 0) {
-    const saleDate = offlinePaidAt ? argentinaDay(offlinePaidAt) : argentinaDayRange().day;
-    const clientRef = crypto.randomUUID();
-    const note = `Venta mostrador #${orderId}${sale.client_name ? ` (${sale.client_name})` : ''}`;
-    try {
-      const { error: syncErr } = await supabaseAdmin.from('seller_sales').insert({
-        client_ref: clientRef,
-        seller_id: sale.seller_id,
-        sale_date: saleDate,
-        amount: total,
-        payment_method: paymentMethod,
-        note,
-        created_by: staff.id
-      });
-      if (syncErr) {
-        console.error('POS charge: error al registrar en seller_sales:', syncErr);
-      }
-    } catch (syncEx) {
-      console.error('POS charge: excepción al registrar en seller_sales:', syncEx);
-    }
+  const { error } = await supabaseAdmin.rpc('pos_commit', {
+    tickets: [{ id: orderId, gross: total, net: total, method: paymentMethod,
+      paidAt, cashier: staff.id, cash: cashReceived }]
+  });
+  if (error?.code === 'P4002') return deny(409, 'La venta ya fue cobrada o modificada.');
+  if (error) {
+    console.error('POS charge:', error);
+    return deny(500, 'No se pudo confirmar el cobro. Revisa el estado del ticket.');
   }
 
   return NextResponse.json({

@@ -24,8 +24,15 @@ export async function GET(req) {
     .lt('paid_at', to.end);
   if (staff.role === 'vendedora') query = query.eq('seller_id', staff.id);
 
-  const { data: sales, error } = await query.limit(5000);
-  if (error) return deny(500, 'No se pudo armar el reporte.');
+  // El servidor puede limitar las respuestas incluso si se solicita un límite mayor.
+  const sales = [];
+  query = query.order('id', { ascending: true });
+  for (;;) {
+    const { data: page, error } = await query.range(sales.length, sales.length + 999);
+    if (error) return deny(500, 'No se pudo armar el reporte.');
+    if (!page?.length) break;
+    sales.push(...page);
+  }
 
   const { data: people } = await supabaseAdmin.from('staff').select('id, name, role, commission_pct');
   const personById = Object.fromEntries((people || []).map((p) => [p.id, p]));

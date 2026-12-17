@@ -25,7 +25,7 @@ const shiftDate = (d, period, dir) => {
   return t.toISOString().slice(0, 10);
 };
 const PERIODS = { day: 'Día', week: 'Semana', month: 'Mes' };
-const METHOD_LABEL = { efectivo: 'Efectivo', transferencia: 'Transferencia', dividido: 'Dividido (Efvo + Transf)' };
+const METHOD_LABEL = { efectivo: 'Efectivo', transferencia: 'Transferencia', tarjeta: 'Tarjeta', otro: 'Otro', dividido: 'Dividido (Efvo + Transf)' };
 const QUEUE_KEY = 'dv_ventas_queue';
 const BIG_AMOUNT = 1000000; // por encima de esto se pide confirmar
 
@@ -4524,6 +4524,7 @@ export default function VentasPage() {
                     <span>Total vendido</span><strong style={{ textAlign: 'right' }}>{money(s.total)}</strong>
                     <span>Ticket promedio</span><strong style={{ textAlign: 'right', color: 'var(--text-main)' }}>{s.salesCount > 0 ? money(Math.round(s.total / s.salesCount)) : '−'}</strong>
                     <span>Efectivo</span><span style={{ textAlign: 'right' }}>{money(s.cash)}</span>
+                    {s.total - s.cash - s.transfer > 0.005 && <><span>Tarjeta y otros</span><span style={{ textAlign: 'right' }}>{money(s.total - s.cash - s.transfer)}</span></>}
                     <span>Transferencia</span><span style={{ textAlign: 'right' }}>{money(s.transfer)}</span>
                     <span>Comisión{period === 'day' ? '' : ' (suma diaria)'}</span><strong style={{ textAlign: 'right', color: '#047857' }}>{money(s.commission)}</strong>
                     <span>Vales</span><span style={{ textAlign: 'right', color: '#B91C1C' }}>− {money(s.advances)}</span>

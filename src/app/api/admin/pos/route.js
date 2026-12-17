@@ -258,54 +258,14 @@ export async function POST(req) {
       const { orderId } = body;
       if (!orderId) return NextResponse.json({ error: 'Falta orderId.' }, { status: 400 });
 
-      const { data: order, error: fetchErr } = await supabaseAdmin
-        .from('orders')
-        .select('*')
-        .eq('id', orderId)
-        .maybeSingle();
-
-      if (fetchErr || !order) {
-        return NextResponse.json({ error: 'Orden no encontrada.' }, { status: 404 });
+      const { error } = await supabaseAdmin.rpc('pos_void_local', { order_key: orderId });
+      if (error?.code === 'P4002') {
+        return NextResponse.json({ error: 'Esta venta local no se puede anular.' }, { status: 409 });
       }
-
-      if (order.status === 'cancelado') {
-        return NextResponse.json({ error: 'Esta venta ya fue anulada.' }, { status: 400 });
+      if (error) {
+        console.error('POS voidSale:', error);
+        return NextResponse.json({ error: 'No se pudo confirmar la anulación.' }, { status: 500 });
       }
-
-      // 1. Restaurar stock de cada variante
-      const items = Array.isArray(order.items) ? order.items : [];
-      for (const it of items) {
-        const prodId = it.product?.id || it.productId;
-        const qty = Number(it.quantity) || 1;
-        const size = it.size || it.product?.selectedSize || null;
-        const color = it.color || it.product?.selectedColor || null;
-
-        try {
-          await supabaseAdmin.rpc('restore_variant_stock', {
-            p_product_id: prodId,
-            p_size: size,
-            p_color: color,
-            p_qty: qty
-          });
-        } catch (_) {
-          // Fallback a products.stock si no está la rpc
-          try {
-            const { data: cur } = await supabaseAdmin.from('products').select('stock').eq('id', prodId).single();
-            if (cur) {
-              await supabaseAdmin.from('products').update({ stock: (cur.stock || 0) + qty }).eq('id', prodId);
-            }
-          } catch (e) {}
-        }
-      }
-
-      // 2. Marcar orden como cancelada
-      const { error: updErr } = await supabaseAdmin
-        .from('orders')
-        .update({ status: 'cancelado' })
-        .eq('id', orderId);
-
-      if (updErr) return NextResponse.json({ error: updErr.message }, { status: 500 });
-
       return NextResponse.json({ success: true, orderId });
     }
 

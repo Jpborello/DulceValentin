@@ -860,6 +860,8 @@ export default function SupervisorPage() {
   const bigLabel = period === 'day'
     ? (isToday ? 'Vendido hoy' : isTomorrow ? 'Planificado para mañana' : `Vendido el ${rangeLabel}`)
     : period === 'week' ? 'Vendido en la semana' : 'Vendido en el mes';
+  const otherPaid = Math.round((totals.total - totals.cash - totals.transfer) * 100) / 100;
+  const transferPct = totals.total > 0 ? Math.round(totals.transfer / totals.total * 100) : 0;
   const cashPct = totals.total > 0 ? Math.round((totals.cash / totals.total) * 100) : 0;
   const ranking = [...(data?.sellers || [])].sort((a, b) => b.total - a.total);
   const topTotal = ranking[0]?.total || 0;
@@ -1070,11 +1072,12 @@ export default function SupervisorPage() {
                 <div className="sv-split">
                   <div className="sv-bar">
                     <span style={{ width: `${cashPct}%`, background: 'var(--sv-cash)' }} />
-                    <span style={{ width: `${totals.total > 0 ? 100 - cashPct : 0}%`, background: 'var(--sv-sky)' }} />
+                    <span style={{ width: `${transferPct}%`, background: 'var(--sv-sky)' }} />
                   </div>
                   <div className="sv-legend">
                     <span><i className="sv-dot" style={{ background: 'var(--sv-cash)' }} />Efectivo <b>{money(totals.cash)}</b> · {cashPct}%</span>
-                    <span><i className="sv-dot" style={{ background: 'var(--sv-sky)' }} />Transferencia <b>{money(totals.transfer)}</b> · {totals.total > 0 ? 100 - cashPct : 0}%</span>
+                    {otherPaid > 0 && <span>Tarjeta y otros <b>{money(otherPaid)}</b></span>}
+                    <span><i className="sv-dot" style={{ background: 'var(--sv-sky)' }} />Transferencia <b>{money(totals.transfer)}</b> · {transferPct}%</span>
                   </div>
                 </div>
               </div>
@@ -1569,7 +1572,7 @@ export default function SupervisorPage() {
                               <td><b>{hour(x.created_at)}</b> <span className="sv-muted">{fmtDate(x[sec.dateKey])}</span></td>
                               <td>{x.seller_name}</td>
                               <td className="r"><span className={`sv-num sv-amt ${sec.tone}`}>{money(x.amount)}</span></td>
-                              <td className="sv-muted">{sec.kind === 'payout' ? (x.period_from ? `${fmtDate(x.period_from)} al ${fmtDate(x.period_to)}` : 'A cuenta') : (x.payment_method === 'transferencia' ? 'Transferencia' : 'Efectivo')}</td>
+                              <td className="sv-muted">{sec.kind === 'payout' ? (x.period_from ? `${fmtDate(x.period_from)} al ${fmtDate(x.period_to)}` : 'A cuenta') : (({transferencia:'Transferencia', efectivo:'Efectivo', tarjeta:'Tarjeta', otro:'Otro'})[x.payment_method] || x.payment_method)}</td>
                               <td className="sv-muted">{x.voided_at ? `Anulado: ${x.void_reason || ''}` : (x.note || '—')}</td>
                               <td className="r">{!x.voided_at && <button type="button" className="sv-void" onClick={() => handleVoidItem(sec.kind, x.id, x.amount, sec.label(x))}>Anular</button>}</td>
                             </tr>

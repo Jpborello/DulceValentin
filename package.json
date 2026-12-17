@@ -10,7 +10,8 @@
     "seed:admin": "node scripts/seed-admin-user.js",
     "thumbs:backfill": "node scripts/generate-thumbs.js",
     "products:cargar-lote-2026-09": "node scripts/create-new-products-2026-09.js",
-    "products:cargar-lote-2026-09-17": "node scripts/create-new-products-2026-09-17.js"
+    "products:cargar-lote-2026-09-17": "node scripts/create-new-products-2026-09-17.js",
+    "test": "node --test tests/pos.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
@@ -26,6 +27,7 @@
     "sharp": "^0.35.4"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "eslint": "^9.0.0",
     "eslint-config-next": "^15.1.7"
   }

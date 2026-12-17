@@ -279,7 +279,7 @@ function sellerNumbers(ledger, sellerId, from, to) {
     salesCount: pSales.length,
     total: round2(total),
     cash: round2(cash),
-    transfer: round2(total - cash),
+    transfer: round2(sum(pSales.filter((x) => x.payment_method === 'transferencia'))),
     commission: round2(commission),
     advances: round2(sum(pAdv)),
     paid: round2(sum(pPay)),

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/adminAuth';
-import { supabaseAdmin, argentinaDay } from '@/lib/staffAuth';
-import { buildLocalSaleLines, restoreLinesStock, randomLocalId, ledgerPaymentMethod } from '@/lib/localSale';
+import { supabaseAdmin } from '@/lib/staffAuth';
+import { buildLocalSaleLines, randomLocalId } from '@/lib/localSale';
 
 // Caja Principal y Caja de Sección del panel de administración (PosTab).
 // Circuito (2026-11):
@@ -49,10 +49,10 @@ function toRawItems(items) {
   }));
 }
 
-async function insertWithFreshId(table, row, prefix) {
+async function insertWithFreshId(row, prefix, tickets = [], sync = false, register = null) {
   let attempt = { ...row };
   for (let i = 0; i < 4; i++) {
-    const { error } = await supabaseAdmin.from(table).insert(attempt);
+    const { error } = await supabaseAdmin.rpc('pos_commit', { tickets, new_sale: attempt, sync_loose: sync, register_key: register });
     if (!error) return { row: attempt };
     if (error.code !== '23505') return { error };
     attempt = { ...attempt, id: randomLocalId(prefix) };
@@ -317,11 +317,8 @@ export async function POST(req) {
         status: 'open'
       };
 
-      try {
-        await supabaseAdmin.from('pos_shifts').insert(newShift);
-      } catch (insertErr) {
-        console.warn('pos_shifts insert fallback:', insertErr.message);
-      }
+      const { error: openError } = await supabaseAdmin.from('pos_shifts').insert(newShift);
+      if (openError) return NextResponse.json({ error: 'No se pudo abrir el turno.' }, { status: 500 });
 
       return NextResponse.json({ success: true, shift: newShift });
     }
@@ -377,7 +374,7 @@ export async function POST(req) {
         }
       }
 
-      // Prendas sueltas: precio del servidor y stock descontado.
+      // Prendas sueltas: precio del servidor, stock reservado al confirmar.
       let looseLines = [];
       let looseTotal = 0;
       if (looseRaw.length > 0) {
@@ -395,7 +392,6 @@ export async function POST(req) {
       if (paymentMethod === 'efectivo' && body.cashGiven !== null && body.cashGiven !== undefined && body.cashGiven !== '' && Number(body.cashGiven) > 0) {
         cashGiven = Number(body.cashGiven);
         if (!Number.isFinite(cashGiven) || cashGiven < totalCharged) {
-          await restoreLinesStock(supabaseAdmin, looseLines);
           return NextResponse.json({ error: 'El efectivo recibido es menor al total.' }, { status: 400 });
         }
       }
@@ -421,54 +417,10 @@ export async function POST(req) {
       const commissionOf = (amount, pct) => Math.round(amount * (Number(pct) || 0)) / 100;
       const mainId = tickets.length > 0 && looseLines.length === 0 ? tickets[0].id : null;
 
-      // Se marca cada ticket como cobrado solo si sigue pendiente: si otra caja
-      // lo cobró justo antes, se deshace todo y no se cobra nada.
-      const claimed = [];
-      const rollback = async () => {
-        for (const t of claimed) {
-          await supabaseAdmin.from('orders').update({
-            status: t.pendingStatus,
-            channel: t.channel,
-            payment_method: t.payment_method ?? null,
-            paid_at: null,
-            cash_received: null,
-            cashier_id: t.cashier_id ?? null,
-            commission_amount: t.commission_amount ?? null,
-            total_amount: t.total_amount,
-            discount_applied: t.discount_applied ?? 0
-          }).eq('id', t.id);
-        }
-        await restoreLinesStock(supabaseAdmin, looseLines);
-      };
-
-      for (const t of tickets) {
-        const update = {
-          status: 'cobrado',
-          channel: 'local',
-          payment_method: paymentMethod,
-          paid_at: now,
-          cashier_id: cashierStaffId,
-          commission_amount: commissionOf(t.net, t.commission_pct)
-        };
-        if (t.cut > 0) {
-          update.total_amount = t.net;
-          update.discount_applied = (Number(t.discount_applied) || 0) + t.cut;
-        }
-        if (t.id === mainId && cashGiven !== null) update.cash_received = cashGiven;
-
-        const { data: ok, error: claimErr } = await supabaseAdmin
-          .from('orders')
-          .update(update)
-          .eq('id', t.id)
-          .eq('status', t.pendingStatus)
-          .select('id')
-          .maybeSingle();
-        if (claimErr || !ok) {
-          await rollback();
-          return NextResponse.json({ error: `El ticket #${t.id} ya fue cobrado o cancelado. No se cobró nada.` }, { status: 409 });
-        }
-        claimed.push(t);
-      }
+      const charges = tickets.map(t => ({
+        id: t.id, gross: t.total_amount, net: t.net, method: paymentMethod,
+        paidAt: now, cashier: cashierStaffId, cash: t.id === mainId ? cashGiven : null
+      }));
 
       // Prendas sueltas: venta nueva ya cobrada.
       let looseOrder = null;
@@ -498,85 +450,23 @@ export async function POST(req) {
           cash_received: cashGiven,
           cashier_id: cashierStaffId
         };
-        const { row: saved, error: insertErr } = await insertWithFreshId('orders', row, 'DV');
-        if (insertErr) {
-          console.error('POS chargeSale: error guardando la venta', insertErr);
-          await rollback();
-          return NextResponse.json({ error: 'No se pudo guardar la venta. Probá de nuevo.' }, { status: 500 });
-        }
-        looseOrder = saved;
+        looseOrder = row;
       }
 
-      // Tickets viejos (DV-PRE): no habían separado stock, se descuenta ahora.
-      for (const t of tickets.filter((x) => x.legacy)) {
-        for (const it of t.items || []) {
-          const prod = it.product || it;
-          try {
-            await supabaseAdmin.rpc('decrement_variant_stock', {
-              p_product_id: prod.id,
-              p_size: it.size || prod.selectedSize || null,
-              p_color: it.color || prod.selectedColor || null,
-              p_qty: Math.max(1, Number(it.quantity) || 1)
-            });
-          } catch (stockErr) {
-            console.warn('Error descontando stock de preventa vieja:', stockErr.message);
-          }
-        }
+      // Las prendas sueltas solo van al libro por pedido expreso.
+      const result = looseOrder
+        ? await insertWithFreshId(looseOrder, 'DV', charges, body.syncToLedger === true, registerId)
+        : await supabaseAdmin.rpc('pos_commit', { tickets: charges, register_key: registerId });
+      if (result.error) {
+        const conflict = ['P4001', 'P4002'].includes(result.error.code);
+        console.error('POS chargeSale:', result.error);
+        return NextResponse.json({ error: conflict
+          ? 'Cambió el stock o el ticket. Actualizá la venta.'
+          : 'No se pudo confirmar el cobro. Revisá los tickets antes de reintentar.'
+        }, { status: conflict ? 409 : 500 });
       }
-
-      // Libro de ventas por vendedora (/ventas): solo se registra automáticamente
-      // para preventas cobradas de sección (#LOC- / DV-PRE-) o cuando el cliente
-      // lo pide explícitamente (syncToLedger: true). Las ventas sueltas del POS
-      // (#DV-) no se auto-duplican en seller_sales para evitar doble carga con /ventas.
-      const saleDate = argentinaDay(now);
-      const ledgerRows = [
-        ...claimed.filter((t) => t.seller_id && t.net > 0).map((t) => ({ seller_id: t.seller_id, amount: t.net, id: t.id, client: t.client_name })),
-        ...(body.syncToLedger === true && looseOrder?.seller_id && looseOrder.total_amount > 0
-          ? [{ seller_id: looseOrder.seller_id, amount: looseOrder.total_amount, id: looseOrder.id, client: looseOrder.client_name }]
-          : [])
-      ].map((r) => ({
-        client_ref: crypto.randomUUID(),
-        seller_id: r.seller_id,
-        sale_date: saleDate,
-        amount: r.amount,
-        payment_method: ledgerPaymentMethod(paymentMethod),
-        note: `Venta mostrador #${r.id}${r.client && r.client !== 'Venta en el local' && r.client !== 'Consumidor Final' ? ` (${r.client})` : ''}`,
-        created_by: cashierStaffId
-      }));
-      if (ledgerRows.length > 0) {
-        const { error: ledgerErr } = await supabaseAdmin.from('seller_sales').insert(ledgerRows);
-        if (ledgerErr) console.error('POS chargeSale: error al registrar en seller_sales:', ledgerErr);
-      }
-
-      // Actualizar turno activo si existe
-      try {
-        const activeShift = await getActiveShift(registerId);
-        if (activeShift) {
-          const isCash = paymentMethod === 'efectivo';
-          const isTransfer = paymentMethod === 'transferencia';
-          const isCard = paymentMethod === 'tarjeta';
-
-          const newSalesCash = Number(activeShift.sales_cash || 0) + (isCash ? totalCharged : 0);
-          const newSalesTransfer = Number(activeShift.sales_transfer || 0) + (isTransfer ? totalCharged : 0);
-          const newSalesCard = Number(activeShift.sales_card || 0) + (isCard ? totalCharged : 0);
-          const newSalesOther = Number(activeShift.sales_other || 0) + (!isCash && !isTransfer && !isCard ? totalCharged : 0);
-          const newSalesTotal = Number(activeShift.sales_total || 0) + totalCharged;
-          const newSalesCount = Number(activeShift.sales_count || 0) + 1;
-          const newExpectedCash = Number(activeShift.initial_cash || 0) + newSalesCash + Number(activeShift.cash_in_total || 0) - Number(activeShift.withdrawals_total || 0);
-
-          await supabaseAdmin.from('pos_shifts').update({
-            sales_cash: newSalesCash,
-            sales_transfer: newSalesTransfer,
-            sales_card: newSalesCard,
-            sales_other: newSalesOther,
-            sales_total: newSalesTotal,
-            sales_count: newSalesCount,
-            expected_cash: newExpectedCash
-          }).eq('id', activeShift.id);
-        }
-      } catch (shiftUpdateErr) {
-        console.warn('Error actualizando turno activo:', shiftUpdateErr.message);
-      }
+      looseOrder = result.row || null;
+      const claimed = tickets;
 
       // Comprobante único con todo lo cobrado (tickets + sueltas).
       const sellerIds = [...new Set([...claimed.map((t) => t.seller_id), looseOrder?.seller_id].filter(Boolean))];
@@ -647,10 +537,9 @@ export async function POST(req) {
         commission_pct: Number(seller.commission_pct) || 0
       };
 
-      const { row: saved, error: insertErr } = await insertWithFreshId('orders', sale, 'LOC');
+      const { row: saved, error: insertErr } = await insertWithFreshId(sale, 'LOC');
       if (insertErr) {
         console.error('POS createPreventa: error guardando la venta', insertErr);
-        await restoreLinesStock(supabaseAdmin, built.lines);
         return NextResponse.json({ error: 'No se pudo guardar la venta. Probá de nuevo.' }, { status: 500 });
       }
 
@@ -680,17 +569,12 @@ export async function POST(req) {
         closing_notes: closingNotes || ''
       };
 
-      try {
-        await supabaseAdmin.from('pos_shifts').update({
-          closed_at: now,
-          status: 'closed',
-          counted_cash: counted,
-          difference: difference,
-          closing_notes: closingNotes || ''
-        }).eq('id', activeShift.id);
-      } catch (closeErr) {
-        console.warn('pos_shifts close error:', closeErr.message);
-      }
+      const { data: closed, error: closeError } = await supabaseAdmin.from('pos_shifts').update({
+        closed_at: now, status: 'closed', counted_cash: counted, difference, closing_notes: closingNotes || ''
+      }).eq('id', activeShift.id).eq('status', 'open').eq('sales_count', activeShift.sales_count)
+        .eq('cash_in_total', activeShift.cash_in_total).eq('withdrawals_total', activeShift.withdrawals_total)
+        .eq('expected_cash', expected).select('id').maybeSingle();
+      if (closeError || !closed) return NextResponse.json({ error: 'No se pudo cerrar. Actualizá el turno y revisá los importes.' }, { status: closeError ? 500 : 409 });
 
       return NextResponse.json({
         success: true,
@@ -714,15 +598,12 @@ export async function POST(req) {
       const newWithdrawals = Number(activeShift.withdrawals_total || 0) + (isWithdrawal ? val : 0);
       const newExpectedCash = Number(activeShift.initial_cash || 0) + Number(activeShift.sales_cash || 0) + newCashIn - newWithdrawals;
 
-      try {
-        await supabaseAdmin.from('pos_shifts').update({
-          cash_in_total: newCashIn,
-          withdrawals_total: newWithdrawals,
-          expected_cash: newExpectedCash
-        }).eq('id', activeShift.id);
-      } catch (err) {
-        console.warn('Error en cashMovement:', err.message);
-      }
+      const { data: moved, error: moveError } = await supabaseAdmin.from('pos_shifts').update({
+        cash_in_total: newCashIn, withdrawals_total: newWithdrawals, expected_cash: newExpectedCash
+      }).eq('id', activeShift.id).eq('status', 'open').eq('sales_count', activeShift.sales_count)
+        .eq('cash_in_total', activeShift.cash_in_total).eq('withdrawals_total', activeShift.withdrawals_total)
+        .select('id').maybeSingle();
+      if (moveError || !moved) return NextResponse.json({ error: 'No se pudo registrar el movimiento. Actualizá el turno.' }, { status: moveError ? 500 : 409 });
 
       return NextResponse.json({ success: true, expectedCash: newExpectedCash });
     }
