@@ -1009,7 +1009,27 @@ export function generateSheetSaleTicketHtml({
  * - 'a5': Media Hoja A5 (ideal para 10 a 25 prendas, ahorro de papel)
  * - 'a4': Hoja A4 completa (mayoristas grandes de 20 a 60 prendas)
  */
+function rollStyles(paper) {
+  return THERMAL_58MM_STYLES + (paper ? '\n.thermal-ticket {max-width:' + (paper === 80 ? 72 : 48) + 'mm !important; margin:0 auto; overflow-wrap:anywhere;} .thermal-ticket svg {max-width:100%;height:auto;}' : '');
+}
+
+export function printTerminalTest({ label, paper }) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  JsBarcode(svg, 'TEST-0001', { format: 'CODE128', height: 50, displayValue: true });
+  printIsolatedContent({
+    title: 'Prueba de terminal',
+    styles: rollStyles(paper),
+    html: `<div class="thermal-ticket" style="text-align:center">
+      <strong>PRUEBA · SIN VALOR</strong><p>${esc(label)}</p>
+      <p>Rollo de ${esc(paper)} mm</p>
+      <div style="border:1px solid black">IZQ · 123456789 · DER</div>
+      <div style="padding:3mm 0">${svg.outerHTML}</div><div class="th-feed"></div></div>`,
+    pageSize: null, pageMargin: '0mm'
+  });
+}
+
 export function printSaleDocument({
+  paper,
   format = 'thermal',
   order,
   cajaName = 'Caja 01',
@@ -1073,7 +1093,7 @@ export function printSaleDocument({
     });
     printIsolatedContent({
       html,
-      styles: THERMAL_58MM_STYLES,
+      styles: rollStyles(paper),
       title: `Ticket_${order.id || 'venta'}`,
       pageSize: null,
       pageMargin: '0mm'
@@ -1240,3 +1260,19 @@ export function printThermalZTicket(summary) {
   });
 }
 
+
+export function printTransfer(transfer, origin, destination, paper = 58) {
+  const number = 'TR-' + String(transfer.number).padStart(6, '0');
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  JsBarcode(svg, number, { format:'CODE128', height:54, displayValue:true });
+  const lines = transfer.lines.map(line => '<p>' + esc(line.qty) + ' × ' + esc(line.label) + '</p>').join('');
+  const sent = transfer.events.find(e => ['send','dispatch'].includes(e.action));
+  printIsolatedContent({
+    title:number, styles:rollStyles(paper), pageSize:null, pageMargin:'0mm',
+    html:'<div class="thermal-ticket"><b>REMITO INTERNO · PRUEBA</b><p>' + esc(number) + '</p><p>' +
+      esc(origin) + ' → ' + esc(destination) + '</p><p>' + esc(new Date(sent?.happened_at || transfer.created_at).toLocaleString('es-AR')) +
+      '</p><hr/>' + lines + '<hr/><p>Total: ' + transfer.lines.reduce((n,l)=>n+l.qty,0) +
+      '</p><p>Despachó: ' + esc(sent?.actor_label) + '</p><p>' + esc(sent?.note) + '</p>' +
+      svg.outerHTML + '<div class="th-feed"></div></div>'
+  });
+}

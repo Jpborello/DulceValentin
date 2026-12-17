@@ -70,7 +70,8 @@ export async function loadPosCatalog() {
     const snap = await loadLocalSnapshot();
     const products = snap?.data?.products;
     if (Array.isArray(products) && products.length) {
-      return { products: products.filter((p) => p.is_active !== false), savedAt: snap.exportedAt, source: 'respaldo' };
+      // La visibilidad web no restringe las ventas presenciales.
+      return { products, savedAt: snap.exportedAt, source: 'respaldo' };
     }
   } catch {}
   return null;
@@ -153,6 +154,7 @@ export function queueOfflineSale({ lines, productById, seller, me, clientName, c
       offlineId,
       createdAt,
       createdBy: me.id,
+      branch: me.branch || 'principal',
       request: { items, sellerId: seller.id, clientName, clientPhone, notes },
       charge: null,
       stage: 'create', // 'create' -> 'charge' -> (se borra de la cola)
@@ -211,6 +213,7 @@ export function queueOfflineCharge(sale, { paymentMethod, cashReceived, cashierN
       offlineId: sale.id,
       createdAt: paidAt,
       createdBy: me.id,
+      branch: me.branch || 'principal',
       request: null,
       charge: { paymentMethod, cashReceived, paidAt },
       stage: 'charge',
@@ -246,7 +249,7 @@ let syncing = false;
  * Sube la cola al servidor. api(path, options) es el mismo helper de la caja
  * (tira Error con el mensaje del servidor). Devuelve un resumen.
  */
-export async function syncOfflineQueue(api) {
+export async function syncOfflineQueue(api,branch='principal') {
   if (syncing || isOffline()) return { skipped: true };
   syncing = true;
   const summary = { synced: 0, failed: 0, stoppedByNetwork: false, warnings: [] };
@@ -254,7 +257,7 @@ export async function syncOfflineQueue(api) {
     const queue = await getQueue();
     for (const snapshot of queue) {
       // Las que ya tienen error esperan a que la caja toque "Reintentar".
-      if (snapshot.error) continue;
+      if (snapshot.error || (snapshot.branch || 'principal') !== branch) continue;
       try {
         let stage = snapshot.stage;
         let warning = null;
@@ -265,6 +268,7 @@ export async function syncOfflineQueue(api) {
             body: JSON.stringify({
               ...snapshot.request,
               offlineId: snapshot.offlineId,
+              offlineBranch: snapshot.branch || 'principal',
               offlineCreatedAt: snapshot.createdAt
             })
           });

@@ -6,6 +6,8 @@ import { dataStore } from '@/lib/dataStore';
 import { getProductColors } from '@/lib/catalogData';
 import { COMPANY_INFO } from '@/lib/companyInfo';
 import { adminFetch } from '@/lib/adminFetch';
+import CounterOrders from './CounterOrders';
+import { isCounter, splitOrders } from '@/lib/orderChannels.mjs';
 import OrderNotesCell from '@/components/admin/OrderNotesCell';
 
 // Techo de repeticiones del timbre para que no suene para siempre si
@@ -13,7 +15,9 @@ import OrderNotesCell from '@/components/admin/OrderNotesCell';
 const CHIME_REPEAT_LIMIT = 10;
 const CHIME_REPEAT_MS = 6000;
 
-export default function OrdersTab({ orders, mpTransfers, mpConfigured, mpLoading, onFetchMpTransfers }) {
+export default function OrdersTab({ orders: allOrders, mpTransfers, mpConfigured, mpLoading, onFetchMpTransfers }) {
+  const {web:orders,counter}=useMemo(()=>splitOrders(allOrders),[allOrders]);
+  const [showCounter,setShowCounter]=useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState(null);
   const [selectedPrintOrder, setSelectedPrintOrder] = useState(null);
   const [cleanNotice, setCleanNotice] = useState('');
@@ -95,7 +99,7 @@ export default function OrdersTab({ orders, mpTransfers, mpConfigured, mpLoading
   // Real-time Sound & Visual Alert State
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [newOrderToast, setNewOrderToast] = useState(null);
-  const [prevOrdersCount, setPrevOrdersCount] = useState(orders.length);
+  const previousWeb = useRef(orders);
 
   const audioCtxRef = useRef(null);
   const chimeIntervalRef = useRef(null);
@@ -174,7 +178,9 @@ export default function OrdersTab({ orders, mpTransfers, mpConfigured, mpLoading
   // (no un unico sonido corto que se puede pasar por alto) hasta que se
   // descarta el aviso o se abre el pedido, con un techo de repeticiones.
   useEffect(() => {
-    if (orders.length > prevOrdersCount) {
+    const before=previousWeb.current;
+    previousWeb.current=orders;
+    if (orders[0] && orders[0].id!==before[0]?.id && !before.some(row=>row.id===orders[0].id)) {
       const latestOrder = orders[0];
       if (latestOrder) {
         stopChimeLoop();
@@ -191,8 +197,7 @@ export default function OrdersTab({ orders, mpTransfers, mpConfigured, mpLoading
         setNewOrderToast(latestOrder);
       }
     }
-    setPrevOrdersCount(orders.length);
-  }, [orders, prevOrdersCount]);
+  }, [orders]);
 
   // Cortar el timbre si se desmonta el panel (ej. cambian de pestana)
   useEffect(() => stopChimeLoop, []);
@@ -253,7 +258,7 @@ export default function OrdersTab({ orders, mpTransfers, mpConfigured, mpLoading
   // Crear pedido manual desde el admin (ej. clienta que ya compro antes y
   // ahora pide mas por telefono, sin pasar por el checkout de la web)
   const openCreateOrder = () => {
-    setNewOrderClient({ name: '', phone: '', dni: '', locality: '', address: '', deliveryMethod: 'envio', isRegistered: false });
+    setNewOrderClient({ name: '', phone: '', dni: '', locality: '', address: '', postalCode: '', floorApt: '', deliveryMethod: 'envio', isRegistered: false });
     setNewOrderItems([]);
     setClientSearchQuery('');
     setProductSearchQuery('');
@@ -532,10 +537,10 @@ export default function OrdersTab({ orders, mpTransfers, mpConfigured, mpLoading
       csvContent += row + '\n';
     });
 
-    const encodedUri = encodeURI(csvContent);
+    const encodedUri = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csvContent.slice(csvContent.indexOf(',')+1));
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `reporte_ordenes_dulcevalentin_${new Date().toISOString().slice(0,10)}.csv`);
+    link.setAttribute('download', `pedidos_web_dulcevalentin_${new Date().toISOString().slice(0,10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -631,6 +636,12 @@ export default function OrdersTab({ orders, mpTransfers, mpConfigured, mpLoading
 
   return (
     <div>
+      <div className="no-print" role="group" aria-label="Canal de venta" style={{display:'flex',flexWrap:'wrap',gap:10,marginBottom:20}}>
+        {[[false,'Pedidos web',orders.length],[true,'Cobros en caja',counter.length]].map(([local,label,count])=>
+          <button key={label} type="button" aria-pressed={showCounter===local} className={showCounter===local?'btn-primary':'btn-secondary'} onClick={()=>setShowCounter(local)}>
+            {label} · {count}
+          </button>)}
+      </div>
       {/* REAL-TIME NEW ORDER FLOATING TOAST BANNER */}
       {newOrderToast && (
         <div className="no-print" style={{
@@ -652,7 +663,7 @@ export default function OrdersTab({ orders, mpTransfers, mpConfigured, mpLoading
             <span style={{ fontSize: '1.8rem' }}>🔔</span>
             <div>
               <div style={{ fontSize: '1rem', fontWeight: 800, color: '#34D399' }}>
-                ¡NUEVO PEDIDO RECIBIDO! Orden #{newOrderToast.id}
+                ¡NUEVO PEDIDO WEB! Orden #{newOrderToast.id}
               </div>
               <div style={{ fontSize: '0.85rem', color: '#E2E8F0', marginTop: '2px' }}>
                 Cliente: <strong>{newOrderToast.client_name}</strong> | Monto: <strong style={{ color: '#10B981' }}>${newOrderToast.total_amount?.toLocaleString('es-AR')}</strong>
@@ -684,6 +695,7 @@ export default function OrdersTab({ orders, mpTransfers, mpConfigured, mpLoading
         </div>
       )}
 
+      {showCounter ? <CounterOrders rows={counter} detail={setSelectedPrintOrder} voucher={openVoucherModal}/> : <>
       {/* Mercado Pago Transfer Sync & Alert Control Widget */}
       <div className="no-print" style={{
         backgroundColor: 'var(--bg-card)',
@@ -781,10 +793,10 @@ export default function OrdersTab({ orders, mpTransfers, mpConfigured, mpLoading
       <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-main)' }}>
-            Registro de Órdenes, Comprobantes e Impresión
+            Pedidos web y comprobantes
           </h2>
           <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0 }}>
-            Verifica pagos, aprueba pedidos e imprime la comanda de armado para el depósito.
+            Incluye pedidos manuales. Verificá pagos e imprimí la comanda para el depósito.
           </p>
         </div>
 
@@ -846,11 +858,7 @@ export default function OrdersTab({ orders, mpTransfers, mpConfigured, mpLoading
                 <tr key={ord.id} style={ord.stock_issue ? { backgroundColor: 'rgba(239, 68, 68, 0.06)' } : undefined}>
                   <td style={{ fontWeight: 800 }}>
                     {ord.id}
-                    {ord.channel === 'local' && (
-                      <div style={{ marginTop: '4px', fontSize: '0.68rem', fontWeight: 800, color: '#6D28D9' }}>
-                        🏪 Venta en local{ord.payment_method ? ` · ${ord.payment_method === 'efectivo' ? 'Efectivo' : 'Transferencia'}` : ''}
-                      </div>
-                    )}
+
                     {ord.stock_issue && (
                       <div
                         title={`Sin stock suficiente para: ${(ord.stock_issue_detail || []).map(i => `${i.name} (pidió ${i.requested})`).join(', ')}`}
@@ -898,8 +906,6 @@ export default function OrdersTab({ orders, mpTransfers, mpConfigured, mpLoading
                       <option value="aprobado">🟢 Aprobado / Pagado</option>
                       <option value="enviado">🔵 Enviado / Despachado</option>
                       <option value="cancelado">🔴 Cancelado</option>
-                      {ord.channel === 'local' && <option value="pendiente_cobro">🟣 Por cobrar (local)</option>}
-                      {ord.channel === 'local' && <option value="cobrado">✅ Cobrado (local)</option>}
                     </select>
                   </td>
 
@@ -966,6 +972,7 @@ export default function OrdersTab({ orders, mpTransfers, mpConfigured, mpLoading
         </table>
       )}
 
+      </>}
       {/* VOUCHER / BAUCHER MODAL */}
       {voucherOrder && (
         <div
@@ -1707,7 +1714,7 @@ export default function OrdersTab({ orders, mpTransfers, mpConfigured, mpLoading
 
             {/* Sender / Remitente Block — datos fijos de la empresa para las
                 empresas de transporte, que siempre piden remitente y destinatario */}
-            {(!selectedPrintOrder.delivery_method || !selectedPrintOrder.delivery_method.toLowerCase().includes('retiro')) && (
+            {!isCounter(selectedPrintOrder) && (!selectedPrintOrder.delivery_method || !selectedPrintOrder.delivery_method.toLowerCase().includes('retiro')) && (
               <div className="client-info-box" style={{ marginBottom: '8px' }}>
                 <div className="info-row" style={{ fontWeight: 800, textTransform: 'uppercase', marginBottom: '2px' }}>REMITENTE</div>
                 <div className="info-row"><strong>Empresa:</strong> <span>{COMPANY_INFO.name}</span></div>
@@ -1727,7 +1734,7 @@ export default function OrdersTab({ orders, mpTransfers, mpConfigured, mpLoading
               <div className="info-row">
                 <strong>Método de Entrega:</strong>
                 <span className="delivery-type-tag">
-                  {selectedPrintOrder.delivery_method?.toLowerCase().includes('retiro') ? '🏬 RETIRO POR SUCURSAL' : '🚚 ENVÍO A DOMICILIO / TRANSPORTE'}
+                  {isCounter(selectedPrintOrder) ? 'VENTA EN LOCAL' : selectedPrintOrder.delivery_method?.toLowerCase().includes('retiro') ? '🏬 RETIRO POR SUCURSAL' : '🚚 ENVÍO A DOMICILIO / TRANSPORTE'}
                 </span>
               </div>
 

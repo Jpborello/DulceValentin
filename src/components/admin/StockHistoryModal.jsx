@@ -5,6 +5,7 @@ import { X, History, Loader2, Save } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 
 const KIND_LABEL = {
+  traslado: { label:'Traslado entre locales', color:'var(--accent-secondary)' },
   alta: { label: 'Alta del producto', color: '#1D4ED8' },
   carga: { label: 'Carga de mercadería', color: '#047857' },
   venta: { label: 'Venta', color: '#6D28D9' },

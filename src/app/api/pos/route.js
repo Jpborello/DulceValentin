@@ -1,3 +1,4 @@
+import { orderPages } from '@/lib/orderChannels.mjs';
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/adminAuth';
 import { supabaseAdmin } from '@/lib/staffAuth';
@@ -52,7 +53,7 @@ function toRawItems(items) {
 async function insertWithFreshId(row, prefix, tickets = [], sync = false, register = null) {
   let attempt = { ...row };
   for (let i = 0; i < 4; i++) {
-    const { error } = await supabaseAdmin.rpc('pos_commit', { tickets, new_sale: attempt, sync_loose: sync, register_key: register });
+    const { error } = await supabaseAdmin.rpc('pos_commit_branch', { tickets, new_sale: attempt, sync_loose: sync, register_key: register });
     if (!error) return { row: attempt };
     if (error.code !== '23505') return { error };
     attempt = { ...attempt, id: randomLocalId(prefix) };
@@ -157,6 +158,8 @@ export async function GET(req) {
     const action = searchParams.get('action') || 'terminal_init';
     const registerId = searchParams.get('register_id') || 'caja_01';
 
+    if (registerId !== 'caja_01') return NextResponse.json({error:'Caja no habilitada.'}, {status:403});
+
     if (action === 'terminal_init') {
       const { supervisorPin, hasCustomPin, cashiers } = await getPosConfigData();
       const activeShift = await getActiveShift(registerId);
@@ -193,13 +196,12 @@ export async function GET(req) {
     // Ventas pendientes de cobro (de las cajas de sección y de la caja de
     // vendedoras), para la lista en vivo de la Caja General.
     if (action === 'pending_tickets') {
-      const { data: pending, error } = await supabaseAdmin
+      const { data: pending, error } = await orderPages(supabaseAdmin
         .from('orders')
-        .select('id, created_at, total_amount, items, seller_id, customer_notes, client_name')
-        .eq('channel', 'local')
+        .select('id, created_at, total_amount, items, seller_id, customer_notes, client_name, pos_floor, pos_terminal')
+        .eq('channel', 'local').or('pos_branch.is.null,pos_branch.eq.principal')
         .eq('status', 'pendiente_cobro')
-        .order('created_at', { ascending: true })
-        .limit(100);
+        .order('created_at', { ascending: true }));
       if (error) return NextResponse.json({ error: 'No se pudieron cargar las ventas pendientes.' }, { status: 500 });
 
       const sellerIds = [...new Set((pending || []).map((o) => o.seller_id).filter(Boolean))];
@@ -216,7 +218,7 @@ export async function GET(req) {
           total: Number(o.total_amount) || 0,
           units: (o.items || []).reduce((s, it) => s + (Number(it.quantity) || 0), 0),
           seller_name: nameById[o.seller_id] || null,
-          origin: o.customer_notes && /^Caja \d+ · /.test(o.customer_notes) ? o.customer_notes : 'Caja de vendedoras',
+          origin: (o.pos_terminal && o.customer_notes) || o.pos_floor || (/^Caja \d+ · /.test(o.customer_notes || '') ? o.customer_notes : 'Principal'),
           client_name: o.client_name
         }))
       });
@@ -233,7 +235,7 @@ export async function GET(req) {
       const { data: order, error } = await supabaseAdmin
         .from('orders')
         .select('*')
-        .eq('id', cleanId)
+        .eq('id', cleanId).or('pos_branch.is.null,pos_branch.eq.principal')
         .maybeSingle();
 
       if (error || !order) {
@@ -266,6 +268,10 @@ export async function POST(req) {
   try {
     const body = await req.json();
     const { action } = body;
+    // El cobro de otras sucursales requiere inventario y pendientes separados.
+    if (body.registerId !== undefined && body.registerId !== 'caja_01') {
+      return NextResponse.json({error:'Caja no habilitada.'}, {status:403});
+    }
 
     // 1. VERIFICAR PIN DE SUPERVISOR
     if (action === 'verifyPin') {
@@ -360,7 +366,7 @@ export async function POST(req) {
       // Tickets: tienen que existir y seguir pendientes de cobro.
       const tickets = [];
       if (ticketIds.length > 0) {
-        const { data: found, error: ticketsErr } = await supabaseAdmin.from('orders').select('*').in('id', ticketIds);
+        const { data: found, error: ticketsErr } = await supabaseAdmin.from('orders').select('*').or('pos_branch.is.null,pos_branch.eq.principal').in('id', ticketIds);
         if (ticketsErr) return NextResponse.json({ error: 'No se pudieron leer los tickets.' }, { status: 500 });
         for (const id of ticketIds) {
           const t = (found || []).find((o) => o.id === id);
@@ -456,8 +462,9 @@ export async function POST(req) {
       // Las prendas sueltas solo van al libro por pedido expreso.
       const result = looseOrder
         ? await insertWithFreshId(looseOrder, 'DV', charges, body.syncToLedger === true, registerId)
-        : await supabaseAdmin.rpc('pos_commit', { tickets: charges, register_key: registerId });
+        : await supabaseAdmin.rpc('pos_commit_branch', { tickets: charges, register_key: registerId });
       if (result.error) {
+        if (result.error.code==='P4005') return NextResponse.json({error:result.error.message},{status:409});
         const conflict = ['P4001', 'P4002'].includes(result.error.code);
         console.error('POS chargeSale:', result.error);
         return NextResponse.json({ error: conflict

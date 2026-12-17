@@ -46,6 +46,9 @@ import { adminFetch } from '@/lib/adminFetch';
 import { printThermalSaleTicket, printThermalZTicket, printIsolatedContent, printSaleDocument } from '@/lib/printUtils';
 import { getProductPrice, getUnitPriceForType } from '@/lib/productPricing';
 import { getVariantStock } from '@/lib/catalogData';
+import BranchTeam from '@/components/admin/BranchTeam';
+import BranchLicenses from '@/components/admin/BranchLicenses';
+import { TicketWait, WaitSummary, useTicketClock } from '@/components/TicketWait';
 import SectionsConfig from '@/components/admin/SectionsConfig';
 
 // Caja de sección (arriba). Por ahora es la del sector de niños.
@@ -104,6 +107,8 @@ export default function PosTab({ products = [], orders = [], onRefresh }) {
   const [sections, setSections] = useState([]);
   const [sellersWithCode, setSellersWithCode] = useState([]);
   const [pendingTickets, setPendingTickets] = useState([]);
+  const waitingTickets = pendingTickets.filter(t=>!loadedTickets.some(l=>l.id===t.id));
+  const waitNow = useTicketClock(subTab==='terminal' && posSection==='caja_principal' && waitingTickets.length>0);
   const [pendingError, setPendingError] = useState('');
 
   const selectSeller = (id) => {
@@ -171,7 +176,7 @@ export default function PosTab({ products = [], orders = [], onRefresh }) {
         if (Array.isArray(data.sellersWithCode)) setSellersWithCode(data.sellersWithCode);
         if (Array.isArray(data.shifts)) {
           setShiftsHistory(data.shifts);
-          const currentOpen = data.shifts.find((s) => s.status === 'open');
+          const currentOpen = data.shifts.find((s) => s.status === 'open' && s.register_id === 'caja_01');
           if (currentOpen) setActiveShift(currentOpen);
         }
       }
@@ -205,15 +210,18 @@ export default function PosTab({ products = [], orders = [], onRefresh }) {
 
   // Ventas pendientes de las cajas de sección: se actualizan solas cada 15 s
   // mientras está abierta la Caja General.
+  const pendingRequest=useRef(0);
   const fetchPendingTickets = async () => {
+    const seq=++pendingRequest.current;
     try {
       const res = await adminFetch('/api/pos?action=pending_tickets');
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'No se pudieron cargar las ventas pendientes.');
+      if(seq!==pendingRequest.current)return;
       setPendingTickets(data.tickets || []);
       setPendingError('');
     } catch (err) {
-      setPendingError(err.message);
+      if(seq===pendingRequest.current)setPendingError(err.message);
     }
   };
 
@@ -1051,6 +1059,10 @@ export default function PosTab({ products = [], orders = [], onRefresh }) {
             <Barcode size={16} /> Códigos de Barra & Etiquetas
           </button>
 
+          <button type="button" onClick={()=>setSubTab('puestos')} aria-pressed={subTab==='puestos'}
+            className={subTab==='puestos'?'btn-primary':'btn-secondary'} style={{padding:'8px 14px',fontSize:'0.88rem'}}>
+            Puestos de trabajo
+          </button>
           <button
             onClick={() => setSubTab('cajeros')}
             style={{
@@ -1344,22 +1356,23 @@ export default function PosTab({ products = [], orders = [], onRefresh }) {
               <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '14px 16px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' }}>
                   <h3 style={{ fontSize: '0.98rem', fontWeight: 900, margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <Layers size={16} /> Ventas pendientes de cobro ({pendingTickets.filter((t) => !loadedTickets.some((l) => l.id === t.id)).length})
+                    <Layers size={16} /> Ventas pendientes de cobro ({waitingTickets.length})
                   </h3>
                   <button type="button" onClick={fetchPendingTickets} title="Actualizar" style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
                     <RefreshCw size={15} />
                   </button>
                 </div>
+                <WaitSummary sales={waitingTickets} now={waitNow}/>
                 {pendingError && <div style={{ color: '#DC2626', fontSize: '0.8rem', fontWeight: 700 }}>{pendingError}</div>}
-                {pendingTickets.filter((t) => !loadedTickets.some((l) => l.id === t.id)).length === 0 ? (
+                {waitingTickets.length === 0 ? (pendingError ? null :
                   <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>No hay ventas esperando cobro. Las de las secciones aparecen acá solas.</div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '220px', overflowY: 'auto' }}>
-                    {pendingTickets.filter((t) => !loadedTickets.some((l) => l.id === t.id)).map((t) => (
+                    {waitingTickets.map((t) => (
                       <div key={t.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '8px 10px', border: '1px solid var(--border-color)', borderRadius: '10px', fontSize: '0.84rem' }}>
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontWeight: 800 }}>
-                            {t.seller_name || 'Sin vendedora'} · ${t.total.toLocaleString('es-AR')}
+                            <TicketWait created={t.created_at} now={waitNow}/> {t.seller_name || 'Sin vendedora'} · ${t.total.toLocaleString('es-AR')}
                           </div>
                           <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
                             {t.origin} · #{t.id} · {t.units} prenda{t.units === 1 ? '' : 's'} · {new Date(t.created_at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}
@@ -2078,6 +2091,12 @@ export default function PosTab({ products = [], orders = [], onRefresh }) {
       {/* SUB-PESTAÑA 3: CAJERAS & TURNOS                          */}
       {/* ========================================================= */}
       {subTab === 'cajeros' && (
+        <BranchTeam />
+      )}
+      {subTab === 'cajeros' && (
+        <BranchLicenses sections={sections} onChanged={fetchPosAdminData} />
+      )}
+      {subTab === 'puestos' && (
         <SectionsConfig
           key={sections.map((s) => s.id).join(',')}
           sections={sections}

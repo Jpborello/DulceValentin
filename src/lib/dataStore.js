@@ -1,3 +1,4 @@
+import { isCounter, orderPages } from './orderChannels.mjs';
 import { supabase } from './supabaseClient';
 import { normalizePhone } from './phoneUtils';
 import {
@@ -301,11 +302,13 @@ class DataStore {
   async fetchOrdersFromSupabase() {
     if (!supabase) return;
     try {
-      const { data, error } = await supabase.from('orders').select('*').order('created_at', { ascending: false });
-      if (data && !error && data.length > 0) {
-        this.orders = data;
-        this.notify();
-      }
+      const original = this.orders;
+      const {data,error} = await orderPages(supabase.from('orders').select('*').order('created_at',{ascending:false}));
+      if (error) throw error;
+      // Un cambio en vivo durante la lectura tiene prioridad sobre la copia en curso.
+      if (this.orders !== original) return;
+      this.orders = data;
+      this.notify();
     } catch (err) {
       console.warn('Supabase orders fetch warning:', err);
     }
@@ -2152,7 +2155,7 @@ class DataStore {
     let cleanedCount = 0;
 
     for (const order of this.orders) {
-      if (order.receipt_url && new Date(order.created_at).getTime() < cutoffTime) {
+      if (!isCounter(order) && order.receipt_url && new Date(order.created_at).getTime() < cutoffTime) {
         if (supabase && order.receipt_url.includes('supabase.co')) {
           try {
             // Comprobantes nuevos viven en el bucket "comprobantes"; se deja
@@ -2192,7 +2195,7 @@ class DataStore {
   // mano con el boton "Limpiar Fotos").
   getOldReceiptsCount(daysThreshold = 60) {
     const cutoffTime = Date.now() - (daysThreshold * 86400000);
-    return this.orders.filter(o => o.receipt_url && new Date(o.created_at).getTime() < cutoffTime).length;
+    return this.orders.filter(o => !isCounter(o) && o.receipt_url && new Date(o.created_at).getTime() < cutoffTime).length;
   }
 
   // Aggregated VIP Client Stats & Ranking (combines registered clients and orders)

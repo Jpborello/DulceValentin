@@ -34,7 +34,7 @@ function addTableSheet(wb, name, columns, records) {
 }
 
 export async function downloadVentasExcel(data) {
-  const ExcelJS = (await import('exceljs')).default;
+  const ExcelJS = (await import('exceljs/dist/exceljs.min.js')).default;
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Dulce Valentín';
   wb.created = new Date();
@@ -198,7 +198,7 @@ export function cierreText(data) {
 
 // ---------------------------------------------------------------- Exportación de Transferencias y Alias para Mica
 export async function downloadTransferenciasExcelForMica({ date, aliasConfig, aliases = [], transfers, totalTransfers, remaining, limit }) {
-  const ExcelJS = (await import('exceljs')).default;
+  const ExcelJS = (await import('exceljs/dist/exceljs.min.js')).default;
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Dulce Valentín';
   wb.created = new Date();
@@ -414,7 +414,7 @@ export function transferenciasWhatsAppText({ date, aliasConfig, aliases = [], tr
 
 // ---------------------------------------------------------------- Exportación Gerencial Completa para Supervisora (Mica)
 export async function downloadSupervisorExcel({ data, period, date, supervisorData }) {
-  const ExcelJS = (await import('exceljs')).default;
+  const ExcelJS = (await import('exceljs/dist/exceljs.min.js')).default;
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Dulce Valentín — Panel Supervisora';
   wb.created = new Date();

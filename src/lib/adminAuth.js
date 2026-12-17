@@ -7,10 +7,6 @@ import { NextResponse } from 'next/server';
 // key de OpenRouter) o mandar/borrar mensajes, porque la ruta usa la
 // service role key y saltea todos los permisos de la base.
 //
-// Desde 2026-10 hay cuentas de personal (tabla staff): solo pasa quien tiene
-// rol "admin". Si la tabla staff todavia no existe (deploy previo a la
-// migracion), se mantiene el criterio anterior: cualquier sesion valida, o
-// solo ADMIN_EMAIL si esa variable esta cargada.
 import { createClient } from '@supabase/supabase-js';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://revrbrrzlnweuxwhpgei.supabase.co';
@@ -33,11 +29,6 @@ export async function requireAdmin(req, supabaseAdmin) {
     return NextResponse.json({ error: 'Sesión inválida o vencida' }, { status: 401 });
   }
 
-  const userEmail = (user.email || '').trim().toLowerCase();
-  if (userEmail === 'belenbarbieri93@gmail.com') {
-    return null; // Micaela Barbieri (Supervisora / Dueña)
-  }
-
   const staffClient = supabaseAdmin || serviceClient;
   if (staffClient) {
     const { data: staff, error: staffError } = await staffClient
@@ -51,10 +42,5 @@ export async function requireAdmin(req, supabaseAdmin) {
     }
   }
 
-  const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
-  if (adminEmail && (user.email || '').toLowerCase() !== adminEmail) {
-    return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
-  }
-
-  return null;
+  return NextResponse.json({ error: 'No se pudo verificar el rol.' }, { status: 503 });
 }

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getStaff, supabaseAdmin, deny, parseOfflineDate } from '@/lib/staffAuth';
+import { localOrders, getStaff, supabaseAdmin, deny, parseOfflineDate } from '@/lib/staffAuth';
 
 const METHODS = ['efectivo', 'transferencia'];
 
@@ -25,10 +25,10 @@ export async function POST(req) {
   const offlinePaidAt = body.offlinePaidAt ? parseOfflineDate(body.offlinePaidAt) : null;
   if (body.offlinePaidAt && !offlinePaidAt) return deny(400, 'La fecha del cobro sin conexión no es válida.');
 
-  const { data: sale } = await supabaseAdmin
+  const { data: sale } = await localOrders(supabaseAdmin
     .from('orders')
     .select('id, status, channel, total_amount, commission_pct, seller_id, client_name, paid_at')
-    .eq('id', orderId)
+    , staff.branch).eq('id', orderId)
     .maybeSingle();
   if (!sale || sale.channel !== 'local') return deny(404, 'No se encontró la venta.');
   // Reenvio del mismo cobro sin conexion (se corto la red justo despues): ya esta hecho.
@@ -50,10 +50,12 @@ export async function POST(req) {
   const commissionAmount = Math.round(total * (Number(sale.commission_pct) || 0)) / 100;
   const paidAt = offlinePaidAt || new Date().toISOString();
 
-  const { error } = await supabaseAdmin.rpc('pos_commit', {
+  const { error } = await supabaseAdmin.rpc('pos_commit_branch', {
+    branch_key:staff.branch,
     tickets: [{ id: orderId, gross: total, net: total, method: paymentMethod,
-      paidAt, cashier: staff.id, cash: cashReceived }]
+      paidAt, offline:Boolean(offlinePaidAt), cashier: staff.id, cash: cashReceived }]
   });
+  if (error?.code === 'P4005') return deny(409,error.message);
   if (error?.code === 'P4002') return deny(409, 'La venta ya fue cobrada o modificada.');
   if (error) {
     console.error('POS charge:', error);

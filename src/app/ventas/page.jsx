@@ -1,9 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useState, useMemo, useRef } from 'react';
-import { Users, Plus, Wallet, HandCoins, Loader2, LogOut, X, Download, CloudOff, ChevronLeft, ChevronRight, Save, Banknote, Receipt, Calculator, Trophy, TrendingUp, TrendingDown, History, Send, Target, Sparkles, Pencil, Zap, Undo2, Settings, Check, Building2, AlertTriangle, AlertCircle, Copy, CheckCheck, FileSpreadsheet, Clock, Landmark, Trash2 } from 'lucide-react';
+import { Users, Plus, Wallet, HandCoins, Loader2, LogOut, X, Download, CloudOff, ChevronDown, ChevronLeft, ChevronRight, Save, Banknote, Receipt, Calculator, Trophy, TrendingUp, TrendingDown, History, Send, Target, Sparkles, Pencil, Zap, Undo2, Settings, Check, Building2, AlertTriangle, AlertCircle, Copy, CheckCheck, FileSpreadsheet, Clock, Landmark, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { adminFetch } from '@/lib/adminFetch';
+import AliasSearch from '@/components/AliasSearch';
+import { matchesAlias, searchTransfers, transferPage } from '@/lib/aliasSearch.mjs';
 import AliasManager from '@/components/AliasManager';
 import ShareAliasModal from '@/components/ShareAliasModal';
 import { pickAlias, aliasStatus, aliasRemaining, aliasRules } from '@/lib/aliasPick';
@@ -24,6 +26,21 @@ const shiftDate = (d, period, dir) => {
   else t.setDate(t.getDate() + (period === 'week' ? 7 : 1) * dir);
   return t.toISOString().slice(0, 10);
 };
+// Buscar nunca cambia la sugerencia de cobro ni el orden de prioridad.
+function useAliasSearch(aliases, selected) {
+  const [query,setQuery] = useState('');
+  const matches = query.trim() ? aliases.filter(a=>matchesAlias(a,query)) : aliases;
+  const pinned = selected && !matches.some(a=>a.id===selected.id);
+  return {
+    visibleAliases: pinned ? [selected,...matches] : matches,
+    clearSearch: () => setQuery(''),
+    aliasSearch: (aliases.length>1 || query) ? <div style={{width:'100%'}}>
+      <AliasSearch value={query} onChange={setQuery} count={matches.length}/>
+      {pinned && <small>Se mantiene seleccionado {selected.alias} hasta que elijas otro.</small>}
+    </div> : null
+  };
+}
+
 const PERIODS = { day: 'Día', week: 'Semana', month: 'Mes' };
 const METHOD_LABEL = { efectivo: 'Efectivo', transferencia: 'Transferencia', tarjeta: 'Tarjeta', otro: 'Otro', dividido: 'Dividido (Efvo + Transf)' };
 const QUEUE_KEY = 'dv_ventas_queue';
@@ -357,6 +374,7 @@ function EntryModal({ kind, seller, date, aliases = [], onClose, onSaved, onOpen
   const activeAliases = aliases.filter((a) => a.active);
   const showAliases = isSale && (isTransfer || (isDivided && transferNum > 0)) && activeAliases.length > 0;
   const chosenAlias = showAliases ? pickAlias(activeAliases, transferNum, aliasChoice) : null;
+  const { aliasSearch, visibleAliases } = useAliasSearch(activeAliases, chosenAlias);
 
   const splitHalf = () => {
     const base = amountOk(amount) ? Number(amount) : ((Number(cashAmount) || 0) + (Number(transferAmount) || 0));
@@ -544,7 +562,8 @@ function EntryModal({ kind, seller, date, aliases = [], onClose, onSaved, onOpen
             ¿A qué alias transfirió? {isDivided && <span>({money(transferNum)})</span>}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            {activeAliases.map((a) => {
+            {aliasSearch}
+            {visibleAliases.map((a) => {
               const st = aliasStatus(a, transferNum);
               const sel = chosenAlias?.id === a.id;
               const rem = aliasRemaining(a);
@@ -1491,6 +1510,7 @@ function QuickSaleBar({
   const amountNum = Number(String(amount).replace(/[^\d]/g, '')) || 0;
   const transferAmountNum = method === 'dividido' ? (Number(transferAmount) || 0) : amountNum;
   const chosenAlias = useMemo(() => pickAlias(activeAliases, transferAmountNum, aliasChoice), [activeAliases, transferAmountNum, aliasChoice]);
+  const { aliasSearch, visibleAliases, clearSearch } = useAliasSearch(activeAliases, chosenAlias);
 
   const cycleAlias = (dir) => {
     const ok = activeAliases.filter((a) => aliasStatus(a, transferAmountNum).ok);
@@ -1626,6 +1646,7 @@ function QuickSaleBar({
       setSellerInput('');
       setSelectedSellerId(null);
       setAliasChoice(null);
+      clearSearch();
 
       setTimeout(() => {
         if (sellerInputRef.current) sellerInputRef.current.focus();
@@ -1714,6 +1735,7 @@ function QuickSaleBar({
       setSellerInput('');
       setSelectedSellerId(null);
       setAliasChoice(null);
+      clearSearch();
       setMethod('efectivo');
 
       setTimeout(() => {
@@ -2474,7 +2496,8 @@ function QuickSaleBar({
                 )}
               </div>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '8px', alignItems: 'center' }}>
-                {activeAliases.map((a) => {
+                {aliasSearch}
+                {visibleAliases.map((a) => {
                   const st = aliasStatus(a, transferAmountNum);
                   const sel = chosenAlias?.id === a.id;
                   const isOver = st.overLimit;
@@ -2590,6 +2613,7 @@ function DirectTransferModal({ date, sellers, numberMap, aliases = [], onClose, 
   const [aliasChoice, setAliasChoice] = useState(null);
   const activeAliases = aliases.filter((a) => a.active);
   const chosenAlias = pickAlias(activeAliases, Number(amount) || 0, aliasChoice);
+  const { aliasSearch, visibleAliases } = useAliasSearch(activeAliases, chosenAlias);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -2669,6 +2693,7 @@ function DirectTransferModal({ date, sellers, numberMap, aliases = [], onClose, 
             <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
               Entró al alias
             </label>
+            {aliasSearch}
             <select
               value={chosenAlias?.id || ''}
               onChange={(e) => setAliasChoice(e.target.value || null)}
@@ -2676,7 +2701,7 @@ function DirectTransferModal({ date, sellers, numberMap, aliases = [], onClose, 
               style={{ width: '100%', fontSize: '0.92rem', fontWeight: 700 }}
             >
               {!chosenAlias && <option value="">— Sin alias —</option>}
-              {activeAliases.map((a) => {
+              {visibleAliases.map((a) => {
                 const st = aliasStatus(a, Number(amount) || 0);
                 let tag = '';
                 if (st.overLimit) tag = ' · 🚨 Tope superado (habilitado)';
@@ -2763,6 +2788,7 @@ function SharedSaleModal({
   const transferNum = isDivided ? (Number(transferAmount) || 0) : (isTransfer ? totalAmount : 0);
   const showAliases = (isTransfer || (isDivided && transferNum > 0)) && activeAliases.length > 0;
   const chosenAlias = showAliases ? pickAlias(activeAliases, transferNum, aliasChoice) : null;
+  const { aliasSearch, visibleAliases } = useAliasSearch(activeAliases, chosenAlias);
 
   const handleSplit5050 = () => {
     if (totalAmount > 0) {
@@ -3121,7 +3147,8 @@ function SharedSaleModal({
             ¿A qué alias transfiere? ({money(transferNum)})
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            {activeAliases.map((a) => {
+            {aliasSearch}
+            {visibleAliases.map((a) => {
               const st = aliasStatus(a, transferNum);
               const sel = chosenAlias?.id === a.id;
               const rem = aliasRemaining(a);
@@ -3208,6 +3235,7 @@ function SplitSaleModal({
   const tNum = Number(transferAmount) || 0;
   const showAliases = tNum > 0 && activeAliases.length > 0;
   const chosenAlias = showAliases ? pickAlias(activeAliases, tNum, aliasChoice) : null;
+  const { aliasSearch, visibleAliases } = useAliasSearch(activeAliases, chosenAlias);
 
   useEffect(() => {
     if (initialAmount && amountOk(initialAmount)) {
@@ -3426,7 +3454,8 @@ function SplitSaleModal({
             ¿A qué alias transfirió? ({money(tNum)})
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            {activeAliases.map((a) => {
+            {aliasSearch}
+            {visibleAliases.map((a) => {
               const st = aliasStatus(a, tNum);
               const sel = chosenAlias?.id === a.id;
               const rem = aliasRemaining(a);
@@ -3504,6 +3533,14 @@ function DailyAliasSection({
   const [sharingAlias, setSharingAlias] = useState(null);
   const [exportingExcel, setExportingExcel] = useState(false);
   const [voidingId, setVoidingId] = useState(null);
+  const [historyOpen,setHistoryOpen]=useState(false);
+  const [historyQuery,setHistoryQuery]=useState('');
+  const [cardQuery,setCardQuery]=useState('');
+  const [page,setPage]=useState(0);
+  const matches=searchTransfers(transfers,aliases,historyQuery);
+  const history=transferPage(matches,page);
+  const cards=aliases.filter(a=>matchesAlias(a,cardQuery));
+  useEffect(()=>{setPage(0);setHistoryQuery('');setCardQuery('');},[date]);
 
   const totalTransfers = useMemo(() => {
     return (transfers || []).reduce((acc, t) => acc + (t.amount || 0), 0);
@@ -3677,7 +3714,7 @@ function DailyAliasSection({
         </div>
       </div>
 
-      {/* Tarjetas por alias: recibido hoy contra el tope */}
+      {aliases.length>1 && <AliasSearch value={cardQuery} onChange={setCardQuery} count={cards.length}/>}
       {aliases.length === 0 ? (
         <div style={{ padding: '14px', borderRadius: '12px', border: '1px dashed var(--border-color)', textAlign: 'center', fontSize: '0.86rem', color: 'var(--text-muted)', marginBottom: '14px' }}>
           No hay alias de cobro cargados. <button type="button" onClick={onAddAliasClick} className="btn-primary" style={{ padding: '3px 10px', fontSize: '0.78rem', marginLeft: '6px' }}>Agregar alias</button>
@@ -3685,6 +3722,7 @@ function DailyAliasSection({
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px', marginBottom: '14px' }}>
           {aliases.map((a, idx) => {
+            if(!cards.includes(a))return null;
             const rem = aliasRemaining(a);
             const p = a.dailyLimit ? Math.round(((a.receivedToday || 0) / a.dailyLimit) * 100) : null;
             const full = rem === 0;
@@ -3745,12 +3783,12 @@ function DailyAliasSection({
       {/* Historial de Transferencias y Hora */}
       <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '14px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Clock size={16} style={{ color: 'var(--text-muted)' }} />
-            <h4 style={{ margin: 0, fontSize: '0.92rem', fontWeight: 800 }}>
-              Historial de Transferencias ({transfers.length})
-            </h4>
-          </div>
+          <button type="button" aria-expanded={historyOpen} aria-controls="transfer-history"
+            onClick={()=>setHistoryOpen(open=>!open)}
+            style={{display:'flex',alignItems:'center',gap:8,background:'none',border:0,color:'var(--text-main)',fontSize:'0.92rem',fontWeight:800,cursor:'pointer',padding:'7px 0'}}>
+            <Clock size={16}/> Historial de transferencias ({transfers.length})
+            <ChevronDown size={17} style={{transform:historyOpen?'rotate(180deg)':'none'}}/>
+          </button>
 
           <button
             type="button"
@@ -3762,12 +3800,16 @@ function DailyAliasSection({
           </button>
         </div>
 
+        <div id="transfer-history" hidden={!historyOpen}>
+        {historyOpen && <>
+        {transfers.length>0 && <AliasSearch value={historyQuery} onChange={q=>{setHistoryQuery(q);setPage(0)}}
+          label="Buscar alias, titular, banco, vendedora o nota" count={matches.length}/>}
         {transfers.length === 0 ? (
           <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.84rem', backgroundColor: 'var(--bg-surface-elevated, var(--bg-card))', borderRadius: '10px' }}>
             No hay transferencias registradas para esta fecha. Al registrar una venta con método <strong>Transferencia</strong> o usar <strong>Cargar transferencia</strong>, aparecerá aquí con su hora y vendedora.
           </div>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
+          <div style={{ overflow:'auto', maxHeight:'min(42vh, 360px)' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left', color: 'var(--text-muted)' }}>
@@ -3780,7 +3822,7 @@ function DailyAliasSection({
                 </tr>
               </thead>
               <tbody>
-                {transfers.map((t) => {
+                {history.rows.map((t) => {
                   const hourStr = t.createdAt ? new Date(t.createdAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : '--:--';
                   return (
                     <tr key={t.id} style={{ borderBottom: '1px solid var(--border-color)', opacity: voidingId === t.id ? 0.4 : 1 }}>
@@ -3836,6 +3878,13 @@ function DailyAliasSection({
             </table>
           </div>
         )}
+        {history.pages>1 && <div style={{display:'flex',justifyContent:'center',alignItems:'center',gap:12,marginTop:10}}>
+          <button type="button" className="btn-secondary" disabled={!history.current} onClick={()=>setPage(history.current-1)}>Anterior</button>
+          <small>{history.current+1} de {history.pages}</small>
+          <button type="button" className="btn-secondary" disabled={history.current+1>=history.pages} onClick={()=>setPage(history.current+1)}>Siguiente</button>
+        </div>}
+        </>}
+        </div>
       </div>
 
       {sharingAlias && (

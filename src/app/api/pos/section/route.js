@@ -1,3 +1,4 @@
+import { transferService } from '@/lib/transferService';
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, deny } from '@/lib/staffAuth';
 import { buildLocalSaleLines, randomLocalId } from '@/lib/localSale';
@@ -51,11 +52,13 @@ export async function GET(req) {
   const { section, response } = await resolveSection(req);
   if (response) return response;
 
+  const profile = { id: section.id, number: section.number, name: section.name, label: sectionLabel(section),
+    paper: section.paper, salesEnabled: section.salesEnabled, branchId: section.branchId };
   const { data: products, error } = await supabaseAdmin.from('products').select(CATALOG_COLUMNS).order('name');
   if (error) return deny(500, 'No se pudo cargar el catálogo.');
 
   return NextResponse.json({
-    section: { id: section.id, number: section.number, name: section.name, label: sectionLabel(section) },
+    section: profile,
     products: products || []
   });
 }
@@ -79,6 +82,10 @@ export async function POST(req) {
     return NextResponse.json({ seller: { id: seller.id, name: seller.name } });
   }
 
+  if (body.action === 'transfers') {
+    return transferService(body.payload, {id:seller.id,label:seller.name,branch:section.branchId,terminal:section.id});
+  }
+  if (!section.salesEnabled) return deny(409, 'Ventas deshabilitadas para esta terminal.');
   if (body.action !== 'sale') return deny(400, 'Acción no válida.');
 
   const rawItems = (Array.isArray(body.items) ? body.items : []).map((it) => ({
@@ -112,11 +119,12 @@ export async function POST(req) {
     commission_pct: Number(seller.commission_pct) || 0
   };
 
-  let { error: insertErr } = await supabaseAdmin.rpc('pos_commit', { new_sale: sale });
+  let { error: insertErr } = await supabaseAdmin.rpc('pos_commit_branch', { new_sale: sale, branch_key:section.branchId, terminal_key:section.id, floor_key:section.floor });
   if (insertErr?.code === '23505') {
     sale.id = randomLocalId('LOC');
-    ({ error: insertErr } = await supabaseAdmin.rpc('pos_commit', { new_sale: sale }));
+    ({ error: insertErr } = await supabaseAdmin.rpc('pos_commit_branch', { new_sale: sale, branch_key:section.branchId, terminal_key:section.id, floor_key:section.floor }));
   }
+  if (insertErr?.code === 'P4005') return deny(409,insertErr.message);
   if (insertErr?.code === 'P4001') return deny(409, 'Stock insuficiente. Actualiza la venta.');
   if (insertErr) {
     console.error('Caja de sección: error guardando la venta', insertErr);

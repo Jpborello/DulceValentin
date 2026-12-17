@@ -66,13 +66,15 @@ export default function SuppliersTab({ products = [] }) {
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
   }, [rows]);
 
-  const valueOf = (productId) => ({
-    supplier_name: '',
-    supplier_phone: '',
-    notes: '',
-    ...(rows[productId] || {}),
-    ...(drafts[productId] || {})
-  });
+  const valueOf = (productId) => {
+    const saved = rows[productId];
+    const draft = drafts[productId];
+    return {
+      supplier_name: draft?.supplier_name ?? saved?.supplier_name ?? '',
+      supplier_phone: draft?.supplier_phone ?? saved?.supplier_phone ?? '',
+      notes: draft?.notes ?? saved?.notes ?? ''
+    };
+  };
 
   const isDirty = (productId) => {
     const d = drafts[productId];

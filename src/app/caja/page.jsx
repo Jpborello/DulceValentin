@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScanLine, Search, Trash2, Minus, Plus, Send, Wallet, Receipt, LogOut, Loader2, X, Printer, RefreshCw, Store, WifiOff, CloudUpload, AlertTriangle } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
+import { TicketWait, WaitSummary, useTicketClock } from '@/components/TicketWait';
+import BranchShift from '@/components/BranchShift';
 import { adminFetch } from '@/lib/adminFetch';
 import { dataStore } from '@/lib/dataStore';
 import { getProductColorsForSize } from '@/lib/catalogData';
@@ -42,10 +44,11 @@ const ROLE_LABEL = { admin: 'Administración', cajera: 'Caja', vendedora: 'Vende
 const METHOD_LABEL = { efectivo: 'Efectivo', transferencia: 'Transferencia / Mercado Pago' };
 const todayAR = () => new Date().toLocaleString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }).slice(0, 10);
 
+let currentDesk = null;
 async function api(path, options = {}) {
   const res = await adminFetch(path, {
     ...options,
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
+    headers: { 'Content-Type': 'application/json', ...(currentDesk && path!=='/api/pos/me' ? {'x-pos-branch':currentDesk.branch || 'principal'} : {}), ...(options.headers || {}) }
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Ocurrió un error.');
@@ -55,7 +58,7 @@ async function api(path, options = {}) {
 function printTicket(sale, extra = {}) {
   printThermalSaleTicket({
     order: sale,
-    cajaName: 'Caja 01',
+    cajaName: currentDesk?.branchName || 'Principal',
     cashier: sale.cashier_name || sale.seller_name || '',
     paymentMethod: extra.method || sale.payment_method,
     cashGiven: extra.cashReceived,
@@ -556,14 +559,18 @@ function ChargePanel({ sale, me, offline, onDone, onClose }) {
 
 // ---------------------------------------------------------------- Listas
 function SalesList({ sales, me, onCharge, onCancel, emptyText }) {
+  const pendingRows = sales.filter(s=>s.status==='pendiente_cobro');
+  const waitNow = useTicketClock(pendingRows.length>0);
   if (sales.length === 0) return <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>{emptyText}</p>;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      <WaitSummary sales={pendingRows} now={waitNow}/>
       {sales.map((s) => (
         <div key={s.id} style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '12px 14px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
             <div>
               <strong>{s.id}</strong>
+              {s.pos_floor&&<small> · {s.pos_floor}</small>}
               {s.offline && (
                 <span style={{ marginLeft: '6px', fontSize: '0.72rem', fontWeight: 800, color: s.syncError ? '#B91C1C' : '#92400E', backgroundColor: s.syncError ? '#FEF2F2' : '#FEF3C7', padding: '2px 7px', borderRadius: '20px' }}>
                   {s.syncError ? '⚠ No se pudo subir' : '☁ Sin subir'}
@@ -575,7 +582,7 @@ function SalesList({ sales, me, onCharge, onCancel, emptyText }) {
               <strong style={{ fontSize: '1.05rem' }}>{money(s.total_amount)}</strong>
               {s.status === 'cobrado' && <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#047857', backgroundColor: '#ECFDF5', padding: '2px 8px', borderRadius: '20px' }}>✓ {METHOD_LABEL[s.payment_method] || 'Cobrado'}</span>}
               {s.status === 'cancelado' && <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#B91C1C', backgroundColor: '#FEF2F2', padding: '2px 8px', borderRadius: '20px' }}>Cancelada</span>}
-              {s.status === 'pendiente_cobro' && <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#92400E', backgroundColor: '#FEF3C7', padding: '2px 8px', borderRadius: '20px' }}>Por cobrar</span>}
+              {s.status === 'pendiente_cobro' && <TicketWait created={s.created_at} now={waitNow}/>}
             </div>
           </div>
           <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '4px' }}>
@@ -651,7 +658,7 @@ function Report({ me }) {
               {data.bySeller.length === 0 && <tr><td colSpan={4} style={{ color: 'var(--text-muted)' }}>Sin ventas cobradas en el período.</td></tr>}
               {data.bySeller.map((r) => (
                 <tr key={r.seller_id || 'x'}>
-                  <td style={{ fontWeight: 700 }}>{r.name}{r.commission_pct !== null ? ` (${r.commission_pct}%)` : ''}</td>
+                  <td style={{ fontWeight: 700 }}>{r.name}</td>
                   <td>{r.sales}</td>
                   <td>{money(r.total)}</td>
                   <td style={{ fontWeight: 800, color: '#047857' }}>{money(r.commission)}</td>
@@ -688,6 +695,14 @@ function CajaPage() {
   const [authError, setAuthError] = useState('');
   const [tab, setTab] = useState('new');
   const [pending, setPending] = useState([]);
+  const [pendingWarning,setPendingWarning]=useState('');
+  const listsRequest=useRef(0);
+  useEffect(()=>{
+    listsRequest.current++;
+    setPending([]);
+    setToday([]);
+    setPendingWarning('');
+  },[me?.id,me?.branch]);
   const [today, setToday] = useState([]);
   const [charging, setCharging] = useState(null);
   const [offline, setOffline] = useState(false);
@@ -719,6 +734,7 @@ function CajaPage() {
     }
     try {
       const data = await api('/api/pos/me');
+      currentDesk=data.staff;
       setMe(data.staff);
       setSellers(data.sellers || []);
       cacheMe(session.user.id, data.staff, data.sellers || []);
@@ -726,6 +742,7 @@ function CajaPage() {
       // Sin internet: se entra con el ultimo usuario verificado en este equipo.
       const cached = isNetworkError(err) ? readCachedMe(session.user.id) : null;
       if (cached) {
+        currentDesk=cached.staff;
         setMe(cached.staff);
         setSellers(cached.sellers || []);
       } else {
@@ -772,7 +789,7 @@ function CajaPage() {
   }, [offline, onlineProducts, offlineCatalog, queue]);
 
   // ---- cola de ventas sin conexion
-  const loadQueue = useCallback(() => getQueue().then(setQueue).catch(() => {}), []);
+  const loadQueue = useCallback(() => getQueue().then(rows=>setQueue(rows.filter(r=>(r.branch || 'principal')===(me?.branch || 'principal')))).catch(() => {}), [me]);
   useEffect(() => {
     loadQueue();
     window.addEventListener(QUEUE_EVENT, loadQueue);
@@ -781,12 +798,17 @@ function CajaPage() {
 
   const refreshLists = useCallback(async () => {
     if (!me || isOffline()) return;
+    const seq=++listsRequest.current;
     try {
       const [p, t] = await Promise.all([api('/api/pos/sales?scope=pending'), api('/api/pos/sales?scope=today')]);
+      if(seq!==listsRequest.current)return;
+      setPendingWarning('');
       setPending(p.sales || []);
       setToday(t.sales || []);
       setOffline(false); // wifi conectado pero sin internet: se recupera cuando el servidor vuelve a responder
     } catch (err) {
+      if(seq!==listsRequest.current)return;
+      setPendingWarning('No se pudo actualizar la lista de tickets. Los datos pueden estar desactualizados.');
       if (isNetworkError(err)) setOffline(true);
     }
   }, [me]);
@@ -797,7 +819,7 @@ function CajaPage() {
     if (!current.some((e) => !e.error)) return;
     setSyncing(true);
     try {
-      const r = await syncOfflineQueue(api);
+      const r = await syncOfflineQueue(api,me.branch);
       if (r.synced > 0 || r.failed > 0) {
         const parts = [];
         if (r.synced > 0) parts.push(`${r.synced} venta${r.synced > 1 ? 's' : ''} sin conexión subida${r.synced > 1 ? 's' : ''}`);
@@ -830,7 +852,7 @@ function CajaPage() {
   );
   const queuedIds = useMemo(() => new Set(queue.map((e) => e.offlineId)), [queue]);
   const pendingAll = useMemo(
-    () => [...queueSales.filter((s) => s.status === 'pendiente_cobro'), ...pending.filter((s) => !queuedIds.has(s.id))],
+    () => [...queueSales.filter((s) => s.status === 'pendiente_cobro'), ...pending.filter((s) => !queuedIds.has(s.id))].sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at)),
     [queueSales, pending, queuedIds]
   );
   const todayAll = useMemo(
@@ -895,13 +917,14 @@ function CajaPage() {
     <div style={{ minHeight: '100vh', backgroundColor: 'var(--bg-surface-elevated)', padding: '16px' }}>
       <div style={{ maxWidth: '1100px', margin: '0 auto' }}>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
-          <h1 style={{ fontSize: '1.3rem', fontWeight: 900, display: 'flex', alignItems: 'center', gap: '8px' }}><Store size={22} /> Caja</h1>
+          <h1 style={{ fontSize: '1.3rem', fontWeight: 900, display: 'flex', alignItems: 'center', gap: '8px' }}><Store size={22} /> Caja · {me.branchName || 'Principal'}</h1>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.86rem' }}>
             <span><strong>{me.name}</strong> · {ROLE_LABEL[me.role]}</span>
             <button type="button" onClick={logout} className="btn-secondary" style={{ padding: '6px 10px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}><LogOut size={14} /> Salir</button>
           </div>
         </header>
 
+        {me.role !== 'vendedora' && <BranchShift api={api} me={me} offline={offline} queued={queue.length}/>}
         {offline && (
           <div role="status" style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', padding: '10px 14px', borderRadius: '12px', marginBottom: '12px', backgroundColor: '#FEF3C7', color: '#92400E', border: '1px solid #F59E0B' }}>
             <WifiOff size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
@@ -968,7 +991,8 @@ function CajaPage() {
             }}
           />
         )}
-        {tab === 'pending' && <SalesList sales={pendingAll} me={me} onCharge={setCharging} onCancel={handleCancel} emptyText="No hay ventas pendientes de cobro." />}
+        {tab === 'pending' && pendingWarning && <p role="alert">{pendingWarning}</p>}
+        {tab === 'pending' && <SalesList sales={pendingAll} me={me} onCharge={setCharging} onCancel={handleCancel} emptyText={pendingWarning||offline ? "Sin pendientes guardados en esta PC." : "No hay ventas pendientes de cobro."} />}
         {tab === 'today' && <SalesList sales={todayAll} me={me} onCharge={setCharging} onCancel={handleCancel} emptyText="Todavía no hay ventas hoy." />}
         {tab === 'report' && <Report me={me} />}
 

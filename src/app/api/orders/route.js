@@ -227,25 +227,17 @@ export async function POST(req) {
   const discountApplied = Math.min(subtotal, Math.max(0, Number(voucher?.amount) || 0));
   const total = subtotal - discountApplied;
 
-  // ---- Descuento de stock atomico por linea: baja el total y tambien el
-  // talle/color vendido (antes solo bajaba el total y el stock por talle
-  // quedaba desfasado). Si algo falla se devuelve lo ya descontado. ----
-  const deducted = [];
-  for (const line of lines) {
-    const { data: ok, error } = await supabaseAdmin.rpc('decrement_variant_stock', {
-      p_product_id: line.product.id,
-      p_size: line.product.selectedSize,
-      p_color: line.product.selectedColor,
-      p_qty: line.quantity
-    });
-    if (error || ok === false) {
-      await restoreStock(deducted);
-      await releaseVoucher(voucher?.id);
-      return fail(409, `"${line.product.name}" se agotó mientras armabas el pedido. Revisá tu carrito y probá de nuevo.`);
-    }
-    deducted.push(line);
+  // El mismo bloqueo por variante que usa caja protege la última unidad ante un remito.
+  const { error: stockError } = await supabaseAdmin.rpc('pos_stock_lines', {
+    lines: lines.map(({product,quantity})=>({id:product.id,size:product.selectedSize,color:product.selectedColor,quantity})),
+    restoring:false
+  });
+  if (stockError) {
+    await releaseVoucher(voucher?.id);
+    return stockError.code==='P4001'
+      ? fail(409,'Cambió el stock mientras armabas el pedido. Revisá tu carrito.')
+      : fail(503,'No se pudo confirmar el stock. Revisá el pedido antes de volver a intentar.');
   }
-
   const isRegistered = Boolean(existingClient);
   const order = {
     id: orderId,
@@ -273,7 +265,7 @@ export async function POST(req) {
   const { error: insertErr } = await supabaseAdmin.from('orders').insert(order);
   if (insertErr) {
     console.error('API orders: error guardando el pedido', insertErr);
-    await restoreStock(deducted);
+    await restoreStock(lines);
     await releaseVoucher(voucher?.id);
     return fail(500, 'No pudimos guardar tu pedido. No se te cobró nada: probá de nuevo o escribinos por WhatsApp.');
   }

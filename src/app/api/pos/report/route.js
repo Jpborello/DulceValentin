@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getStaff, supabaseAdmin, deny, argentinaDayRange } from '@/lib/staffAuth';
+import { localOrders, getStaff, supabaseAdmin, deny, argentinaDayRange } from '@/lib/staffAuth';
 
 // Reporte de ventas cobradas del local entre dos fechas (inclusive):
 //   - por vendedora: cantidad de ventas, total vendido y comision
@@ -22,6 +22,7 @@ export async function GET(req) {
     .eq('status', 'cobrado')
     .gte('paid_at', from.start)
     .lt('paid_at', to.end);
+  query = localOrders(query,staff.branch);
   if (staff.role === 'vendedora') query = query.eq('seller_id', staff.id);
 
   // El servidor puede limitar las respuestas incluso si se solicita un límite mayor.

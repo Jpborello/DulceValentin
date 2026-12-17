@@ -1,3 +1,5 @@
+import { licensedPlan, terminalSlots } from './terminalPlan.mjs';
+import { argentinaDayRange } from './staffAuth';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 // Cajas de sección (2026-11). Cada sección del local (ej. "Caja 1 · Sección
@@ -42,12 +44,17 @@ async function writeConfig(supabaseAdmin, key, value) {
   if (error) throw new Error('No se pudo guardar la configuración de la caja.');
 }
 
-// La primera vez se crea la sección de niños.
-const DEFAULT_SECTIONS = { list: [{ id: 's1', number: 1, name: 'Sección Niños', active: true, sellerIds: [], tokenHash: null }] };
+const DEFAULT_SECTIONS = { list: [] };
 
 export async function getSections(supabaseAdmin) {
   const value = await readConfig(supabaseAdmin, 'sections', DEFAULT_SECTIONS);
-  return Array.isArray(value.list) ? value.list : [];
+  const { data, error } = await supabaseAdmin.from('store_branches')
+    .select('id,name,register_id,capacity,floors,pos_enabled').order('created_at').order('register_id');
+  if (error) {
+    if (['42P01','PGRST205'].includes(error.code)) return terminalSlots(value.list);
+    throw Error('No se pudieron cargar las sucursales.');
+  }
+  return terminalSlots(value.list, licensedPlan(data));
 }
 
 export async function saveSections(supabaseAdmin, list) {
@@ -63,7 +70,7 @@ export async function saveSellerCodes(supabaseAdmin, codes) {
   await writeConfig(supabaseAdmin, 'seller_codes', { codes });
 }
 
-export const sectionLabel = (section) => `Caja ${section.number} · ${section.name}`;
+export const sectionLabel = (s) => [s.branchName, s.floor, 'PC ' + s.number, s.name].filter(Boolean).join(' · ');
 
 // Sección de la PC que llama (header x-section-token), o null.
 export async function getSectionFromRequest(req, supabaseAdmin) {
@@ -80,11 +87,17 @@ export async function findSellerByCode(supabaseAdmin, section, code) {
   const codes = await getSellerCodes(supabaseAdmin);
   const hash = hashSecret(`seller:${code}`);
   const staffId = Object.keys(codes).find((id) => safeEqual(codes[id], hash));
-  if (!staffId || !(section.sellerIds || []).includes(staffId)) return null;
+  if (!staffId) return null;
+  const {data:roster,error} = await supabaseAdmin.rpc('branch_roster',{work_day:argentinaDayRange().day});
+  const place=roster?.find(p=>p.person===staffId);
+  if (error || !place) return null;
+  if (place.assigned) {
+    if (place.branch!==section.branchId || (place.floor_name && place.floor_name!==section.floor)) return null;
+  } else if (!(section.sellerIds || []).includes(staffId)) return null;
   const { data: staff } = await supabaseAdmin
     .from('staff')
     .select('id, name, commission_pct, active')
     .eq('id', staffId)
     .maybeSingle();
-  return staff && staff.active ? staff : null;
+  return staff && staff.active ? {...staff,commission_pct:place.pct} : null;
 }

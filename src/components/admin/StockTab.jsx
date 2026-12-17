@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { Save, Layers, Settings2, X, Plus, ZoomIn, Pencil, Loader2, AlertCircle, Palette, Trash2, Check, Copy } from 'lucide-react';
 import { getProductColors, getSizeDetails, getProductColorsForSize, POPULAR_COLORS } from '@/lib/catalogData';
 import { getProductImages, getThumbUrl } from '@/lib/dataStore';
@@ -11,6 +11,7 @@ import CategoryEditModal from '@/components/admin/CategoryEditModal';
 import BarcodeLabelsModal from '@/components/admin/BarcodeLabelsModal';
 import StockHistoryModal from '@/components/admin/StockHistoryModal';
 import { FEATURES } from '@/lib/features';
+import { visibilityGroups, sizeWarning, countWorkbook } from '@/lib/webStockReview.mjs';
 import { Barcode } from 'lucide-react';
 
 export default function StockTab({ products, categories = [], searchFilter, setSearchFilter, onUpdateStock, onUpdateSizesColors, onToggleActive, onUpdateDetails, onCreateProduct, onDeleteProduct }) {
@@ -29,8 +30,13 @@ export default function StockTab({ products, categories = [], searchFilter, setS
   const [labelsProduct, setLabelsProduct] = useState(null);
   const [historyProduct, setHistoryProduct] = useState(null);
 
-  const criticalCount = products.filter(p => p.stock > 0 && p.stock <= 5).length;
-  const outOfStockCount = products.filter(p => p.stock <= 0).length;
+  const [visibility,setVisibility]=useState('all');
+  const [exporting,setExporting]=useState(false);
+  const [exportError,setExportError]=useState('');
+  const groups=useMemo(()=>visibilityGroups(products),[products]);
+  const list=groups[visibility];
+  const criticalCount = list.filter(p => p.stock > 0 && p.stock <= 5).length;
+  const outOfStockCount = list.filter(p => p.stock <= 0).length;
 
   const handleSizeStockChange = (productId, size, val) => {
     const num = parseInt(val, 10) || 0;
@@ -43,7 +49,7 @@ export default function StockTab({ products, categories = [], searchFilter, setS
     }));
   };
 
-  const displayedProducts = products.filter(p => {
+  const displayedProducts = list.filter(p => {
     if (stockFilter === 'critical') return p.stock > 0 && p.stock <= 5;
     if (stockFilter === 'out_of_stock') return p.stock <= 0;
     return true;
@@ -67,6 +73,31 @@ export default function StockTab({ products, categories = [], searchFilter, setS
           style={{ maxWidth: '300px' }}
         />
       </div>
+
+      <section style={{marginBottom:16,padding:16,border:'1px solid var(--border-color)',borderRadius:14,background:'var(--bg-card)'}}>
+        <div role="group" aria-label="Visibilidad en la tienda web" style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+          {Object.entries({all:'Todos',published:'Publicados',hidden:'Ocultos',hiddenStock:'Ocultos con stock',review:'Revisar talles'}).map(([key,label])=>
+            <button key={key} type="button" className={visibility===key?'btn-primary':'btn-secondary'} aria-pressed={visibility===key}
+              onClick={()=>{setVisibility(key);setStockFilter('all')}}>{label} · {groups[key].length}</button>)}
+        </div>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:12,marginTop:14}}>
+          <div><strong>{displayedProducts.length} artículos · {displayedProducts.reduce((n,p)=>n+Number(p.stock||0),0).toLocaleString('es-AR')} unidades registradas</strong>
+            <p style={{fontSize:'0.85rem',color:'var(--text-muted)',margin:'5px 0 0'}}>El saldo incluye Principal y web. Ocultar un artículo permite seguir vendiéndolo en caja y no indica dónde está guardado.</p>
+          </div>
+          <button type="button" className="btn-secondary" disabled={exporting||!displayedProducts.length} onClick={async()=>{
+            setExporting(true);setExportError('');
+            try{
+              const book=await countWorkbook(displayedProducts);
+              const buffer=await book.xlsx.writeBuffer();
+              const url=URL.createObjectURL(new Blob([buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+              const a=document.createElement('a');a.href=url;a.download='conteo-principal-web-'+visibility+'.xlsx';a.click();
+              setTimeout(()=>URL.revokeObjectURL(url),30000);
+            }catch{setExportError('No se pudo preparar la planilla. Volvé a intentar.')}
+            finally{setExporting(false);}
+          }}>{exporting?'Preparando…':'Planilla de conteo · Excel'}</button>
+        </div>
+        {exportError&&<p role="alert">{exportError}</p>}
+      </section>
 
       {/* Alerta de Stock Crítico / Agotado */}
       {(criticalCount > 0 || outOfStockCount > 0) && (
@@ -103,7 +134,7 @@ export default function StockTab({ products, categories = [], searchFilter, setS
                 cursor: 'pointer'
               }}
             >
-              Ver Todos ({products.length})
+              Todos los saldos ({list.length})
             </button>
             {criticalCount > 0 && (
               <button
@@ -145,6 +176,7 @@ export default function StockTab({ products, categories = [], searchFilter, setS
         </div>
       )}
 
+      {!displayedProducts.length && <p role="status">No hay artículos con estos filtros. <button type="button" className="btn-secondary" onClick={()=>{setVisibility('all');setStockFilter('all');setSearchFilter('')}}>Limpiar filtros</button></p>}
       <table className="admin-table">
         <thead>
           <tr>
@@ -163,9 +195,10 @@ export default function StockTab({ products, categories = [], searchFilter, setS
             const hasSizes = Array.isArray(p.sizes) && p.sizes.length > 0;
             const currentSizeMap = sizeStockState[p.id] || p.stock_per_size || {};
             const isActive = p.is_active !== false;
+            const warning = groups.review.includes(p) ? sizeWarning(p) : '';
 
             return (
-              <tr key={p.id} style={{ opacity: isActive ? 1 : 0.55 }}>
+              <tr key={p.id} style={{ opacity: isActive || visibility !== 'all' ? 1 : 0.75 }}>
                 <td>
                   {(() => {
                     const photos = getProductImages(p).filter((u) => u && u !== '/logo.png');
@@ -241,6 +274,7 @@ export default function StockTab({ products, categories = [], searchFilter, setS
                   >
                     {isActive ? '● Publicado en la web' : '○ Oculto en la web'}
                   </button>
+                  {warning && <div style={{marginTop:6,fontWeight:700,fontSize:'0.8rem'}}>⚠ {warning}</div>}
                 </td>
 
                 {/* Talles */}

@@ -2078,6 +2078,7 @@ button {
 
 .admin-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   border-bottom: 2px solid var(--border-color);
   margin-bottom: 30px;
@@ -2222,11 +2223,6 @@ button {
     max-width: 100%;
   }
 
-  .admin-tabs {
-    overflow-x: auto;
-    white-space: nowrap;
-  }
-
   .admin-table {
     display: block;
     overflow-x: auto;
@@ -2239,6 +2235,7 @@ button {
    el layout de la pagina entera. */
 @media (max-width: 1024px) {
   .admin-tabs {
+    flex-wrap: nowrap;
     overflow-x: auto;
     white-space: nowrap;
   }

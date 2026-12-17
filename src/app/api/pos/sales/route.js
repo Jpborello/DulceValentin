@@ -1,5 +1,6 @@
+import { orderPages } from '@/lib/orderChannels.mjs';
 import { NextResponse } from 'next/server';
-import { getStaff, supabaseAdmin, deny, argentinaDayRange, parseOfflineDate } from '@/lib/staffAuth';
+import { localOrders, getStaff, supabaseAdmin, deny, argentinaDayRange, parseOfflineDate } from '@/lib/staffAuth';
 import { buildLocalSaleLines, randomLocalId } from '@/lib/localSale';
 
 // Ventas del local (2026-10). Circuito: la vendedora arma la venta y queda
@@ -10,7 +11,7 @@ import { buildLocalSaleLines, randomLocalId } from '@/lib/localSale';
 // cancela (ver ./cancel). Se guardan en la misma tabla orders, con
 // channel = 'local'.
 
-const SALE_COLUMNS = 'id, created_at, status, total_amount, items, client_name, client_phone, customer_notes, seller_id, cashier_id, payment_method, cash_received, paid_at, commission_pct, commission_amount';
+const SALE_COLUMNS = 'id, pos_terminal, pos_floor, created_at, status, total_amount, items, client_name, client_phone, customer_notes, seller_id, cashier_id, payment_method, cash_received, paid_at, commission_pct, commission_amount';
 
 const clean = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 
@@ -26,7 +27,7 @@ export async function GET(req) {
   const { searchParams } = new URL(req.url);
   const scope = searchParams.get('scope') || 'pending';
 
-  let query = supabaseAdmin.from('orders').select(SALE_COLUMNS).eq('channel', 'local');
+  let query = localOrders(supabaseAdmin.from('orders').select(SALE_COLUMNS).eq('channel','local'),staff.branch);
   if (scope === 'pending') {
     query = query.eq('status', 'pendiente_cobro').order('created_at', { ascending: true });
   } else {
@@ -35,7 +36,7 @@ export async function GET(req) {
   }
   if (staff.role === 'vendedora') query = query.eq('seller_id', staff.id);
 
-  const { data, error } = await query.limit(300);
+  const { data, error } = scope === 'pending' ? await orderPages(query) : await query.limit(300);
   if (error) return deny(500, 'No se pudieron cargar las ventas.');
 
   const { data: people } = await supabaseAdmin.from('staff').select('id, name');
@@ -65,11 +66,12 @@ export async function POST(req) {
 
   const offlineId = body.offlineId ? String(body.offlineId).trim().toUpperCase() : null;
   if (offlineId && !OFFLINE_ID_RE.test(offlineId)) return deny(400, 'Número de venta sin conexión inválido.');
+  if (offlineId && (body.offlineBranch || 'principal') !== staff.branch) return deny(409,'La venta pendiente pertenece a otra sucursal.');
   const offlineCreatedAt = offlineId ? parseOfflineDate(body.offlineCreatedAt) : null;
   if (offlineId && !offlineCreatedAt) return deny(400, 'La fecha de la venta sin conexión no es válida (más de 14 días o en el futuro).');
 
   if (offlineId) {
-    const { data: existing } = await supabaseAdmin.from('orders').select(SALE_COLUMNS).eq('id', offlineId).maybeSingle();
+    const { data: existing } = await localOrders(supabaseAdmin.from('orders').select(SALE_COLUMNS),staff.branch).eq('id',offlineId).maybeSingle();
     if (existing) return NextResponse.json({ sale: existing, duplicate: true });
   }
 
@@ -114,17 +116,18 @@ export async function POST(req) {
     commission_pct: Number(seller.commission_pct) || 0
   };
 
-  let { error: insertErr } = await supabaseAdmin.rpc('pos_commit', { new_sale: sale });
+  let { error: insertErr } = await supabaseAdmin.rpc('pos_commit_branch', { new_sale: sale, branch_key: staff.branch });
   if (insertErr?.code === '23505' && offlineId) {
     // Dos envios simultaneos de la misma venta sin conexion: gano el otro.
-    const { data: existing } = await supabaseAdmin.from('orders').select(SALE_COLUMNS).eq('id', offlineId).maybeSingle();
+    const { data: existing } = await localOrders(supabaseAdmin.from('orders').select(SALE_COLUMNS),staff.branch).eq('id',offlineId).maybeSingle();
     if (existing) return NextResponse.json({ sale: existing, duplicate: true });
     return deny(500, 'No se pudo guardar la venta. Probá de nuevo.');
   }
   if (insertErr?.code === '23505') {
     sale.id = randomSaleId();
-    ({ error: insertErr } = await supabaseAdmin.rpc('pos_commit', { new_sale: sale }));
+    ({ error: insertErr } = await supabaseAdmin.rpc('pos_commit_branch', { new_sale: sale, branch_key: staff.branch }));
   }
+  if (insertErr?.code === 'P4005') return deny(409, insertErr.message);
   if (insertErr?.code === 'P4001') return deny(409, 'Stock insuficiente. Actualiza la venta.');
   if (insertErr) {
     console.error('POS: error guardando la venta', insertErr);

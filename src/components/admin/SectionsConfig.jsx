@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Store, Link2, Copy, Check, KeyRound, Loader2, PlusCircle } from 'lucide-react';
+import { Store, Link2, Copy, Check, KeyRound, Loader2 } from 'lucide-react';
 import { adminFetch } from '@/lib/adminFetch';
 
 // Cajas de sección (ej. "Caja 1 · Sección Niños"): nombre, vendedoras que
@@ -23,6 +23,8 @@ async function post(body) {
 const randomCode = () => String(Math.floor(1000 + Math.random() * 9000));
 
 export default function SectionsConfig({ sections = [], sellers = [], sellersWithCode = [], onChanged }) {
+  const [branchFilter,setBranchFilter]=useState('');
+  const stores=Array.from(new Map(sections.map(s=>[s.branchId,s])).values());
   const [openId, setOpenId] = useState(sections[0]?.id || null);
   const [draft, setDraft] = useState(null); // { id?, name, sellerIds, active }
   const [busy, setBusy] = useState(false);
@@ -40,10 +42,8 @@ export default function SectionsConfig({ sections = [], sellers = [], sellersWit
   };
 
   const startEdit = (section) => {
-    setOpenId(section?.id || 'new');
-    setDraft(section
-      ? { id: section.id, name: section.name, sellerIds: section.sellerIds || [], active: section.active !== false }
-      : { name: '', sellerIds: [], active: true });
+    setOpenId(section.id);
+    setDraft({ ...section });
     setLink(null);
   };
 
@@ -101,40 +101,50 @@ export default function SectionsConfig({ sections = [], sellers = [], sellersWit
     <div style={card}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '6px' }}>
         <h3 style={{ fontSize: '1.02rem', fontWeight: 900, margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Store size={18} /> Cajas de sección
+          <Store size={18} /> Terminales de venta
         </h3>
-        <button type="button" onClick={() => startEdit(null)} className="btn-secondary" style={{ padding: '6px 12px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
-          <PlusCircle size={14} /> Nueva sección
-        </button>
+
       </div>
       <p style={{ ...small, margin: '0 0 12px' }}>
-        La vendedora pone su código en la PC de la sección, escanea las prendas y sale el ticket a su nombre.
-        Se cobra abajo en la Caja General (aparece sola en &laquo;Ventas pendientes&raquo;) y ahí suma a su comisión.
+        Elegí un puesto, asigná sus vendedoras y activalo. Abrí el enlace en esa PC una sola vez para guardar la configuración en su navegador.
+        Si cambiás de planta o desactivás el puesto, el enlace anterior deja de funcionar.
       </p>
 
+      <div role="group" aria-label="Puestos por local" style={{display:'flex',flexWrap:'wrap',gap:10,marginBottom:16}}>
+        {stores.map(store=>{
+          const pcs=sections.filter(s=>s.branchId===store.branchId);
+          const selected=branchFilter===store.branchId;
+          return <button type="button" key={store.branchId} aria-pressed={selected} disabled={busy||!!draft}
+            onClick={()=>{setBranchFilter(selected?'':store.branchId);setLink(null);setCodeFor(null);}}
+            style={{flex:'1 1 240px',padding:14,textAlign:'left',borderRadius:12,color:'var(--text-main)',background:'var(--bg-surface-elevated)',border:'2px solid '+(selected?'var(--accent-gold)':'var(--border-color)')}}>
+            <strong>{store.branchName} · {store.register.replace('caja_', 'Caja ')}</strong>
+            <div style={{...small,marginTop:6}}>{pcs.filter(s=>s.active).length} de {pcs.length} puestos activos · {pcs.filter(s=>s.active&&s.linked).length} con enlace</div>
+            <div style={small}>{store.salesEnabled?'Ventas habilitadas':'Solo consultas y traslados · Ventas deshabilitadas'}</div>
+          </button>;
+        })}
+      </div>
+      {branchFilter&&<button type="button" disabled={busy||!!draft} className="btn-secondary" onClick={()=>setBranchFilter('')} style={{marginBottom:12}}>Ver todos los puestos</button>}
       {msg && (
         <div role="status" style={{ marginBottom: '12px', padding: '8px 12px', borderRadius: '8px', fontWeight: 700, fontSize: '0.84rem', background: msg.type === 'ok' ? '#DCFCE7' : '#FEE2E2', color: msg.type === 'ok' ? '#166534' : '#B91C1C' }}>
           {msg.text}
         </div>
       )}
 
-      {draft && openId === 'new' && (
-        <SectionEditor draft={draft} setDraft={setDraft} sellers={sellers} busy={busy} onSave={saveDraft} onCancel={() => setDraft(null)} />
-      )}
+
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-        {sections.map((s) => (
+        {sections.filter(s=>!branchFilter||s.branchId===branchFilter).map((s) => (
           <div key={s.id} style={{ border: '1px solid var(--border-color)', borderRadius: '12px', padding: '12px 14px', opacity: s.active === false ? 0.6 : 1 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <div>
                 <div style={{ fontWeight: 900 }}>{s.label}{s.active === false ? ' (desactivada)' : ''}</div>
                 <div style={small}>
-                  {s.linked ? '🟢 PC vinculada' : '⚪ Sin PC vinculada'} · {(s.sellerIds || []).length} vendedora{(s.sellerIds || []).length === 1 ? '' : 's'}
+                  {s.linked ? 'Enlace emitido' : 'Sin enlace'} · {s.paper} mm · {(s.sellerIds || []).length} vendedora{(s.sellerIds || []).length === 1 ? '' : 's'}
                 </div>
               </div>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                 <button type="button" onClick={() => startEdit(s)} className="btn-secondary" style={{ padding: '6px 10px', fontSize: '0.78rem' }}>Editar</button>
-                <button type="button" disabled={busy} onClick={() => makeLink(s)} className="btn-secondary" style={{ padding: '6px 10px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <button type="button" disabled={busy || !s.active} onClick={() => makeLink(s)} className="btn-secondary" style={{ padding: '6px 10px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
                   <Link2 size={13} /> {s.linked ? 'Nuevo link para la PC' : 'Link para la PC'}
                 </button>
               </div>
@@ -211,7 +221,17 @@ function SectionEditor({ draft, setDraft, sellers, busy, onSave, onCancel }) {
   return (
     <div style={{ border: '1px dashed var(--border-color)', borderRadius: '10px', padding: '12px', marginBottom: '10px' }}>
       <label style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-muted)' }}>
-        Nombre de la sección
+        Planta
+        <select className="form-input" value={draft.floor} onChange={e => setDraft({...draft, floor: e.target.value})}>
+          {draft.floors.map(f => <option key={f}>{f}</option>)}
+        </select>
+      </label>
+      <label>Rollo de la impresora
+        <select className="form-input" value={draft.paper} onChange={e => setDraft({...draft, paper: Number(e.target.value)})}>
+          <option value={58}>58 mm</option><option value={80}>80 mm</option>
+        </select>
+      </label>
+      <label>Nombre opcional
         <input
           value={draft.name}
           onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
@@ -247,11 +267,11 @@ function SectionEditor({ draft, setDraft, sellers, busy, onSave, onCancel }) {
         })}
       </div>
       <label style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '10px', fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer' }}>
-        <input type="checkbox" checked={draft.active} onChange={(e) => setDraft((d) => ({ ...d, active: e.target.checked }))} /> Caja activa
+        <input type="checkbox" checked={draft.active} onChange={(e) => setDraft((d) => ({ ...d, active: e.target.checked }))} /> Terminal activa
       </label>
       <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
-        <button type="button" disabled={busy || !draft.name.trim()} onClick={onSave} className="btn-primary" style={{ padding: '7px 14px', fontSize: '0.82rem' }}>
-          {busy ? 'Guardando...' : 'Guardar sección'}
+        <button type="button" disabled={busy} onClick={onSave} className="btn-primary" style={{ padding: '7px 14px', fontSize: '0.82rem' }}>
+          {busy ? 'Guardando...' : 'Guardar terminal'}
         </button>
         <button type="button" onClick={onCancel} className="btn-secondary" style={{ padding: '7px 14px', fontSize: '0.82rem' }}>Cancelar</button>
       </div>

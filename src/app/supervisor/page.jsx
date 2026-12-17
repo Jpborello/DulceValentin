@@ -1,5 +1,6 @@
 'use client';
 
+import Operations, { Navigation, operationTabs } from './Operations';
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import {
   ShieldCheck,
@@ -324,7 +325,14 @@ export default function SupervisorPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
-  const [activeTab, setActiveTab] = useState('metrics'); // 'metrics' | 'transfers' | 'sellers' | 'history'
+  const [selectedBranch,setSelectedBranch]=useState('all');
+  const [activeTab, setActiveTab] = useState('home');
+  const loadSequence=useRef(0);
+  const navigate = id => {
+    setActiveTab(id);
+    window.scrollTo({top:0,behavior:'instant'});
+  };
+  const operational=operationTabs.includes(activeTab); // 'metrics' | 'transfers' | 'sellers' | 'history'
   const [privacyMode, setPrivacyMode] = useState(false); // Ocultar números si alguien mira
   const [exportingExcel, setExportingExcel] = useState(false);
   const [copiedAlias, setCopiedAlias] = useState('');
@@ -355,17 +363,20 @@ export default function SupervisorPage() {
 
   // silent: refresco en vivo, sin spinner ni borrar el error de la pantalla.
   const loadData = useCallback(async (silent = false) => {
+    const seq=++loadSequence.current;
     if (!silent) {
       setLoading(true);
       setLoadError('');
     }
     try {
       const res = await api(`/api/ventas?period=${period}&date=${date}&supervisor=1`);
+      if (seq!==loadSequence.current) return;
       setData(res);
       setAuthed(true);
       setLastUpdate(new Date());
       if (silent) setLoadError('');
     } catch (err) {
+      if (seq!==loadSequence.current) return;
       if (err.status === 401 || err.status === 403) {
         setAuthed(false);
         setLoadError('Sesión vencida o no autorizada.');
@@ -373,8 +384,7 @@ export default function SupervisorPage() {
         setLoadError(err.message || 'No se pudieron cargar los datos gerenciales.');
       }
     } finally {
-      setLoading(false);
-      setChecking(false);
+      if (seq===loadSequence.current) { setLoading(false); setChecking(false); }
     }
   }, [period, date]);
 
@@ -882,10 +892,10 @@ export default function SupervisorPage() {
   const ringC = 2 * Math.PI * ringR;
 
   const tabs = [
-    { id: 'metrics', label: 'Resumen', icon: TrendingUp },
+    { id: 'metrics', label: 'Libro de ventas', icon: TrendingUp },
     { id: 'aliases', label: 'Alias de cobro', icon: Wallet, count: aliases.length },
     { id: 'transfers', label: 'Transferencias', icon: Landmark, count: transfersList.length },
-    { id: 'sellers', label: 'Vendedoras', icon: Users },
+    { id: 'sellers', label: 'Liquidaciones', icon: Users },
     { id: 'history', label: 'Movimientos', icon: Receipt }
   ];
 
@@ -1000,12 +1010,14 @@ export default function SupervisorPage() {
             <button type="button" onClick={() => { setActiveTab('aliases'); setShowAliasManager('new'); }} className="sv-btn sv-btn--mag" title="Agregar un alias de cobro">
               <Plus size={15} /><span>Alias</span>
             </button>
+            {!operational && <>
             <button type="button" onClick={handleExportExcel} disabled={exportingExcel || !data} className="sv-btn" title="Descargar Excel">
               {exportingExcel ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}<span>Excel</span>
             </button>
             <button type="button" onClick={handleSendWhatsApp} disabled={!data} className="sv-btn sv-btn--wa" title="Mandar resumen por WhatsApp">
               <Send size={14} /><span>WhatsApp</span>
             </button>
+            </>}
             <a href="/ventas" target="_blank" rel="noopener noreferrer" className="sv-btn" title="Abrir el mostrador en otra pestaña">
               <ShoppingBag size={15} /><span>Mostrador</span>
             </a>
@@ -1016,7 +1028,9 @@ export default function SupervisorPage() {
         </div>
       </header>
 
-      <main className="sv-wrap">
+      <div className="sv-wrap dv-shell">
+        <Navigation tabs={tabs} active={activeTab} go={navigate}/>
+        <main className="dv-body">
         {/* ---------------- Período ---------------- */}
         <div className="sv-period">
           <div className="sv-seg" role="tablist" aria-label="Período">
@@ -1036,17 +1050,15 @@ export default function SupervisorPage() {
         {loadError && <div role="alert" className="sv-alert">{loadError}</div>}
 
         {/* ---------------- Solapas ---------------- */}
-        <nav className="sv-tabs" aria-label="Secciones">
-          {tabs.map(({ id, label, icon: Icon, count }) => (
-            <button key={id} type="button" className={`sv-tab ${activeTab === id ? 'on' : ''}`} onClick={() => setActiveTab(id)}>
-              <Icon size={15} /> {label}{count !== undefined && <span className="sv-count">{count}</span>}
-            </button>
-          ))}
-          <span className="sv-live" title={live ? 'Se actualiza solo con cada venta, vale, pago o cambio de alias' : 'Reconectando… igual se actualiza cada 30 segundos'}>
-            <i className={live ? 'sv-pulse' : 'sv-pulse sv-pulse--off'} /> {live ? 'En vivo' : 'Conectando'}
-            {lastUpdate && <em>{lastUpdate.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}</em>}
-          </span>
-        </nav>
+        <div className="dv-stamp">
+          <i className={live ? 'sv-pulse' : 'sv-pulse sv-pulse--off'} />
+          {loading?'Actualizando…':lastUpdate?'Actualizado '+lastUpdate.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}):'Sin actualizar'}
+          {operational && ' · Consulta cada 30 s'}
+          {!operational && ' · Libro general de todos los locales'}
+        </div>
+        {operational && <Operations snapshot={data?.date===date && data?.period===period ? data?.supervisorData?.operations : null}
+          tab={activeTab} go={navigate} selected={selectedBranch} onSelect={setSelectedBranch} money={money}
+          hidden={privacyMode} range={rangeLabel} loading={loading}/>}
 
         {/* ==================== RESUMEN ==================== */}
         {activeTab === 'metrics' && (
@@ -1054,7 +1066,7 @@ export default function SupervisorPage() {
             <section className="sv-hero">
               <div className="sv-panel sv-hero-main">
                 <p className="sv-greet">{greeting}, Mica</p>
-                <span className="sv-label">{bigLabel}</span>
+                <span className="sv-label">Libro general · {bigLabel}</span>
                 <div className="sv-big sv-num">{money(totals.total)}</div>
                 <div className="sv-hero-line">
                   {delta !== null && (
@@ -1939,6 +1951,7 @@ export default function SupervisorPage() {
           />
         )}
       </main>
+      </div>
     </div>
   );
 }

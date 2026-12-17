@@ -36,7 +36,17 @@ export async function getStaff(req, roles = ['admin', 'cajera', 'vendedora']) {
   if (!staff || !staff.active) return { response: deny(403, 'Tu usuario no está habilitado para la caja.') };
   if (!roles.includes(staff.role)) return { response: deny(403, 'Tu usuario no tiene permiso para esto.') };
 
-  return { staff };
+  const {data:roster,error:rosterError}=await supabaseAdmin.rpc('branch_roster',{work_day:argentinaDayRange().day});
+  const place=roster?.find(p=>p.person===staff.id);
+  if (rosterError || !place) return { response: deny(503,'No se pudo verificar el local de la caja.') };
+  if (!place.enabled) return {response:deny(403,'Este local aún no está habilitado para cobrar.')};
+  const selected=req.headers.get('x-pos-branch');
+  if (selected && selected!==place.branch) return {response:deny(409,'Cambió tu local. Recargá la caja antes de continuar.')};
+  return { staff: {...staff,branch:place.branch,branchName:place.branch_name,register:place.register_id,commission_pct:place.pct}, roster };
+}
+
+export function localOrders(query,branch) {
+  return branch==='principal' ? query.or('pos_branch.is.null,pos_branch.eq.principal') : query.eq('pos_branch',branch);
 }
 
 // Fecha real de una venta/cobro hecho sin internet (ver src/lib/posOffline.js),

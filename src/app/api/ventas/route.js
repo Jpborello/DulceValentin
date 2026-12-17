@@ -1,3 +1,4 @@
+import { loadSupervisorBranches } from '@/lib/loadSupervisorBranches';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { requireAdmin } from '@/lib/adminAuth';
@@ -72,8 +73,11 @@ const inRange = (d, from, to) => d >= from && d <= to;
 
 function commissionOf(sales, rates, sellerId) {
   const byDay = {};
-  for (const x of sales) byDay[x.sale_date] = (byDay[x.sale_date] || 0) + Number(x.amount);
   let total = 0;
+  for (const x of sales) {
+    if (x.pos_commission != null) total += Number(x.pos_commission);
+    else byDay[x.sale_date] = (byDay[x.sale_date] || 0) + Number(x.amount);
+  }
   for (const [day, amount] of Object.entries(byDay)) total += amount * pctForDay(rates, sellerId, day) / 100;
   return total;
 }
@@ -598,7 +602,14 @@ export async function GET(req) {
       };
     });
 
+    let operations = null;
+    try {
+      operations = await loadSupervisorBranches(db,from,to);
+    } catch (err) {
+      console.error('Supervisor: sucursales no disponibles',err.code || err.message);
+    }
     supervisorData = {
+      operations,
       sales: rows(ledger.sales, 'sale_date'),
       advances: rows(ledger.advances, 'advance_date'),
       payouts: rows(ledger.payouts, 'paid_date'),

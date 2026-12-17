@@ -9,6 +9,8 @@ import { adminFetch } from '@/lib/adminFetch';
 import AdminHeader from '@/components/admin/AdminHeader';
 import AdminTabsNav from '@/components/admin/AdminTabsNav';
 import MetricsTab from '@/components/admin/MetricsTab';
+import BranchTransfers from '@/components/BranchTransfers';
+import BranchInventory from '@/components/admin/BranchInventory';
 import StockTab from '@/components/admin/StockTab';
 import PricesTab from '@/components/admin/PricesTab';
 import CategoriesTab from '@/components/admin/CategoriesTab';
@@ -968,8 +970,18 @@ export default function AdminPage() {
         <WhatsAppTab />
       )}
 
+      {activeTab === 'transfers' && <BranchTransfers products={products} />}
+
       {activeTab === 'stock' && (
-        <StockTab 
+        <>
+          <BranchInventory products={products} />
+          <button type="button" className="btn-secondary" style={{ marginBottom: 16 }} onClick={() => setActiveTab('transfers')}>
+            Pedidos y envíos de mercadería entre locales
+          </button>
+        </>
+      )}
+      {activeTab === 'stock' && (
+        <StockTab
           products={filteredProducts}
           categories={categories}
           searchFilter={searchFilter}

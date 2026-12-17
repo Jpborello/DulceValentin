@@ -7,6 +7,8 @@
 
 import { useEffect, useState } from 'react';
 import { X, Plus, Save, Loader2, ArrowUp, ArrowDown, Archive, Pause, Play, Pencil, History } from 'lucide-react';
+import AliasSearch from './AliasSearch';
+import { matchesAlias } from '@/lib/aliasSearch.mjs';
 import { aliasRules } from '@/lib/aliasPick';
 
 const money = (n) => `$${Number(n || 0).toLocaleString('es-AR', { maximumFractionDigits: 0 })}`;
@@ -38,6 +40,8 @@ function emptyForm(a, targetDate) {
 }
 
 function AliasForm({ initial, archivedAliases = [], defaultDate, onCancel, onSave }) {
+  const [archiveQuery,setArchiveQuery]=useState('');
+  const options=archivedAliases.filter(a=>matchesAlias(a,archiveQuery));
   const [f, setF] = useState(() => emptyForm(initial, defaultDate));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -111,19 +115,20 @@ function AliasForm({ initial, archivedAliases = [], defaultDate, onCancel, onSav
           <label style={{ ...label, color: 'var(--dv-accent-text, #A8175A)', display: 'flex', alignItems: 'center', gap: '5px' }}>
             <History size={13} /> O reactivar un alias ya usado del historial:
           </label>
+          <AliasSearch value={archiveQuery} onChange={setArchiveQuery} count={options.length}/>
           <select
             className="form-input"
             style={{ width: '100%', fontSize: '0.85rem', padding: '6px 9px', marginTop: '4px' }}
             defaultValue=""
             onChange={(e) => {
-              const found = archivedAliases.find((x) => x.id === e.target.value);
+              const found = options.find((x) => String(x.id) === e.target.value);
               if (found) {
                 setF(emptyForm(found, f.targetDate));
               }
             }}
           >
             <option value="">-- Seleccionar un alias anterior para autocompletar... --</option>
-            {archivedAliases.map((a) => (
+            {options.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.alias} — {a.holder || 'Sin titular'} {a.bank ? `(${a.bank})` : ''} {a.dailyLimit ? `· Tope ${money(a.dailyLimit)}` : ''}
               </option>
@@ -171,6 +176,9 @@ function AliasForm({ initial, archivedAliases = [], defaultDate, onCancel, onSav
 
 // post(body) -> promesa con la respuesta del POST /api/ventas
 export default function AliasManager({ date, aliases = [], archivedAliases = [], post, onChanged, onClose, startAdding = false }) {
+  const [query,setQuery]=useState('');
+  const current=aliases.filter(a=>matchesAlias(a,query));
+  const archived=archivedAliases.filter(a=>matchesAlias(a,query));
   const [editing, setEditing] = useState(startAdding ? 'new' : null); // id | 'new' | null
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState('');
@@ -245,12 +253,13 @@ export default function AliasManager({ date, aliases = [], archivedAliases = [],
         {error && <div role="alert" style={{ fontSize: '0.82rem', fontWeight: 700, color: '#B91C1C', backgroundColor: '#FEF2F2', padding: '7px 10px', borderRadius: '8px', marginBottom: '10px' }}>{error}</div>}
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {editing !== 'new' && <AliasSearch value={query} onChange={setQuery} disabled={!!editing} count={current.length+archived.length} label="Buscar en alias actuales y anteriores"/>}
           {aliases.length === 0 && editing !== 'new' && (
             <div style={{ padding: '16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem', border: '1px dashed var(--border-color)', borderRadius: '10px' }}>
               No hay alias activos para {dayName}. Podés agregar uno nuevo o reactivar uno del historial.
             </div>
           )}
-          {aliases.map((a, idx) => (editing === a.id ? (
+          {editing !== 'new' && aliases.map((a, idx) => !current.includes(a) && editing !== a.id ? null : (editing === a.id ? (
             <AliasForm key={a.id} initial={a} archivedAliases={archivedAliases} defaultDate={activeDate} onCancel={() => setEditing(null)} onSave={save} />
           ) : (
             <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '10px 12px', opacity: busyId === a.id ? 0.5 : a.active ? 1 : 0.6 }}>
@@ -266,8 +275,8 @@ export default function AliasManager({ date, aliases = [], archivedAliases = [],
                 {a.description && <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--dv-accent-text, #A8175A)' }}>“{a.description}”</div>}
               </div>
               <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                <button type="button" style={iconBtn} onClick={() => move(idx, -1)} disabled={idx === 0 || !!busyId} title="Subir (se sugiere antes)"><ArrowUp size={14} /></button>
-                <button type="button" style={iconBtn} onClick={() => move(idx, 1)} disabled={idx === aliases.length - 1 || !!busyId} title="Bajar"><ArrowDown size={14} /></button>
+                <button type="button" style={iconBtn} onClick={() => move(idx, -1)} disabled={!!query.trim() || idx === 0 || !!busyId} title="Subir (se sugiere antes)"><ArrowUp size={14} /></button>
+                <button type="button" style={iconBtn} onClick={() => move(idx, 1)} disabled={!!query.trim() || idx === aliases.length - 1 || !!busyId} title="Bajar"><ArrowDown size={14} /></button>
                 <button type="button" style={iconBtn} onClick={() => setEditing(a.id)} disabled={!!editing}><Pencil size={13} /> Editar</button>
                 <button type="button" style={iconBtn} onClick={() => run(a.id, { action: 'setAliasActive', id: a.id, active: !a.active })} disabled={!!busyId}>
                   {a.active ? <><Pause size={13} /> Pausar</> : <><Play size={13} /> Activar</>}
@@ -286,15 +295,15 @@ export default function AliasManager({ date, aliases = [], archivedAliases = [],
         )}
 
         {/* Sección de alias archivados del historial para reactivar en 1 clic */}
-        {archivedAliases.length > 0 && editing !== 'new' && (
+        {archived.length > 0 && editing !== 'new' && (
           <div style={{ marginTop: '16px', borderTop: '1px solid var(--border-color)', paddingTop: '14px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
               <span style={{ fontSize: '0.78rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <History size={14} /> Alias anteriores disponibles ({archivedAliases.length})
+                <History size={14} /> Alias anteriores disponibles ({archived.length})
               </span>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '180px', overflowY: 'auto' }}>
-              {archivedAliases.map((a) => (
+              {archived.map((a) => (
                 <div
                   key={a.id}
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', border: '1px dashed var(--border-color)', borderRadius: '10px', padding: '8px 12px', opacity: busyId === a.id ? 0.5 : 0.9 }}

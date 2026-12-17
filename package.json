@@ -11,7 +11,7 @@
     "thumbs:backfill": "node scripts/generate-thumbs.js",
     "products:cargar-lote-2026-09": "node scripts/create-new-products-2026-09.js",
     "products:cargar-lote-2026-09-17": "node scripts/create-new-products-2026-09-17.js",
-    "test": "node --test tests/pos.test.mjs"
+    "test": "node --test tests/pos.test.mjs tests/terminals.test.mjs tests/branches.test.mjs tests/inventory.test.mjs tests/transfers.test.mjs tests/branchCash.test.mjs tests/aliasSearch.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
@@ -25,6 +25,11 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "sharp": "^0.35.4"
+  },
+  "overrides": {
+    "next": { "postcss": "8.5.35" },
+    "exceljs": { "unzipper": "0.12.5", "uuid": "11.1.1" },
+    "brace-expansion@^1.1.0": "1.1.22"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",

@@ -1,11 +1,12 @@
 'use client';
 
+import BranchTransfers from '@/components/BranchTransfers';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScanLine, Search, Trash2, Minus, Plus, Printer, Loader2, X, LogOut, CheckCircle2, AlertTriangle, Delete } from 'lucide-react';
 import { resolveBarcodeMatches, getProductVariants, parseVariantKey, formatVariantLabel, CUALQUIER_TALLE_KEY } from '@/lib/barcode';
 import { getUnitPriceForType, hasDistinctRetailPrice } from '@/lib/productPricing';
 import { getVariantStock } from '@/lib/catalogData';
-import { printThermalSaleTicket } from '@/lib/printUtils';
+import { printThermalSaleTicket, printTerminalTest } from '@/lib/printUtils';
 
 // Caja de sección (ej. "Caja 1 · Sección Niños"). Pantalla fija en la PC de
 // la sección, sin iniciar sesión: se vincula una sola vez con el link que
@@ -167,6 +168,10 @@ function SectionTerminal({ token, section, products, loadError, onSaleDone }) {
   const [pricePick, setPricePick] = useState(null); // { product, size, color }
   const [variantPick, setVariantPick] = useState(null); // product
   const [saving, setSaving] = useState(false);
+  const [transfers, setTransfers] = useState(false);
+  const transferCall = useCallback(payload => sectionApi(token, {
+    method:'POST', body: JSON.stringify({action:'transfers',code,payload})
+  }), [token,code]);
   const [done, setDone] = useState(null); // venta recién emitida
 
   const scanRef = useRef(null);
@@ -174,6 +179,7 @@ function SectionTerminal({ token, section, products, loadError, onSaleDone }) {
   const touch = () => { lastActivity.current = Date.now(); };
 
   const resetToKeypad = useCallback(() => {
+    setTransfers(false);
     setSeller(null);
     setCode('');
     setCart([]);
@@ -345,18 +351,10 @@ function SectionTerminal({ token, section, products, loadError, onSaleDone }) {
           items: cart.map((it) => ({ id: it.product.id, size: it.size, color: it.color, quantity: it.quantity, priceType: it.priceType }))
         })
       });
-      printThermalSaleTicket({
-        order: data.sale,
-        cajaName: data.sectionLabel,
-        cashier: '',
-        paymentMethod: 'A abonar en Caja',
-        isPreventa: true,
-        sectionName: data.sectionLabel
-      });
       setDone(data.sale);
       resetToKeypad();
       onSaleDone?.();
-      setTimeout(() => setDone(null), 6000);
+      printCopy(data.sale, data.sectionLabel);
     } catch (err) {
       showNotice('err', err.message);
       if (err.status === 403 || err.status === 429) resetToKeypad();
@@ -365,7 +363,30 @@ function SectionTerminal({ token, section, products, loadError, onSaleDone }) {
     }
   };
 
-  const title = section?.label || 'Caja de Sección';
+  const title = section?.label || 'Terminal de venta';
+  function printCopy(order, label = title) {
+    try {
+      printThermalSaleTicket({ order, cajaName: label, sectionName: label, paper: section?.paper,
+        paymentMethod: 'A abonar en Caja', isPreventa: true });
+    } catch {
+      window.alert('Venta guardada. Revisá la impresora y reimprimí el mismo ticket.');
+    }
+  }
+
+  const testPrinter = section && (
+    <button type="button" style={btn(C.card, C.text, { padding: '10px 16px', marginBottom: '12px' })}
+      onClick={() => printTerminalTest(section)}>Probar impresora · {section.paper} mm</button>
+  );
+  if (seller && (transfers || section?.salesEnabled === false)) {
+    return <div style={{maxWidth:980,margin:'auto',padding:16}} onMouseDown={touch} onKeyDown={touch}>
+      <h2>{title} · {seller.name}</h2>
+      <div style={{display:'flex',gap:12,marginBottom:12}}>
+        {section.salesEnabled && <button type="button" className="btn-secondary" onClick={()=>setTransfers(false)}>Volver a la venta</button>}
+        <button type="button" className="btn-secondary" onClick={resetToKeypad}>Salir</button>
+      </div>
+      <BranchTransfers products={products} branch={section.branchId} call={transferCall} paper={section.paper}/>
+    </div>;
+  }
 
   // ---------------------------------------------------------- Pantallas
   if (done) {
@@ -373,11 +394,13 @@ function SectionTerminal({ token, section, products, loadError, onSaleDone }) {
       <Screen>
         <div style={{ textAlign: 'center', background: C.card, borderRadius: '24px', padding: '40px 32px', border: `1px solid ${C.border}`, maxWidth: '480px', width: '100%' }}>
           <CheckCircle2 size={64} color={C.ok} style={{ margin: '0 auto 14px' }} />
-          <div style={{ fontSize: '1.6rem', fontWeight: 900 }}>¡Ticket listo!</div>
+          <div style={{ fontSize: '1.6rem', fontWeight: 900 }}>Venta guardada</div>
           <div style={{ fontSize: '1.1rem', color: C.muted, margin: '8px 0 18px' }}>
             #{done.id} · {done.seller_name} · <strong style={{ color: C.text }}>{money(done.total_amount)}</strong>
           </div>
-          <div style={{ fontWeight: 700, color: C.muted }}>El cliente baja con el ticket a pagar en la Caja General.</div>
+          <div style={{ fontWeight: 700, color: C.muted }}>Presentá el ticket en la caja del Principal.</div>
+          <button type="button" style={btn(C.bg, C.text, { padding: '12px', marginRight: '10px' })}
+            onClick={() => printCopy(done)}>Reimprimir ticket</button>
           <button type="button" onClick={() => setDone(null)} style={btn(C.accent, '#fff', { marginTop: '22px', padding: '14px 28px', fontSize: '1.05rem' })}>
             Nueva venta
           </button>
@@ -392,6 +415,8 @@ function SectionTerminal({ token, section, products, loadError, onSaleDone }) {
         <div style={{ width: '100%', maxWidth: '420px', textAlign: 'center' }}>
           <div style={{ fontSize: '0.85rem', fontWeight: 800, color: C.accent, letterSpacing: '1.5px', textTransform: 'uppercase' }}>Dulce Valentín</div>
           <h1 style={{ fontSize: '1.9rem', fontWeight: 900, margin: '4px 0 22px', color: C.text }}>{title}</h1>
+          {section?.salesEnabled === false && <p>Pruebas de traslado e impresión · Ventas deshabilitadas</p>}
+          {testPrinter}
           {loadError && <div style={{ background: C.errSoft, color: C.err, padding: '10px', borderRadius: '12px', fontWeight: 700, marginBottom: '14px' }}>{loadError}</div>}
           <div style={{ background: C.card, borderRadius: '24px', padding: '24px', border: `1px solid ${C.border}`, boxShadow: '0 10px 30px rgba(60,20,50,0.08)' }}>
             <div style={{ fontWeight: 800, fontSize: '1.1rem', marginBottom: '14px' }}>Ingresá tu código</div>
@@ -425,6 +450,7 @@ function SectionTerminal({ token, section, products, loadError, onSaleDone }) {
           <div style={{ fontSize: '0.75rem', fontWeight: 800, color: C.accent, letterSpacing: '1px', textTransform: 'uppercase' }}>{title}</div>
           <div style={{ fontSize: '1.35rem', fontWeight: 900 }}>Vende: {seller.name}</div>
         </div>
+        <button type="button" disabled={saving} onClick={()=>setTransfers(true)} className="btn-secondary">Stock y traslados</button>
         <button type="button" onClick={resetToKeypad} style={btn(C.bg, C.text, { padding: '10px 16px', border: `1px solid ${C.border}` })}>
           <LogOut size={18} /> {cart.length > 0 ? 'Cancelar y salir' : 'Cambiar vendedora'}
         </button>

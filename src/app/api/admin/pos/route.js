@@ -1,3 +1,4 @@
+import { updateTerminal } from '@/lib/terminalPlan.mjs';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { requireAdmin } from '@/lib/adminAuth';
@@ -196,8 +197,6 @@ export async function POST(req) {
 
     // F. CAJAS DE SECCIÓN: crear / editar (nombre, activa, vendedoras)
     if (action === 'saveSection') {
-      const name = String(body.name || '').trim().slice(0, 40);
-      if (!name) return NextResponse.json({ error: 'Poné el nombre de la sección.' }, { status: 400 });
       const sellerIds = [...new Set((Array.isArray(body.sellerIds) ? body.sellerIds : []).map(String))];
       if (sellerIds.length > 0) {
         const { data: valid } = await supabaseAdmin.from('staff').select('id').in('id', sellerIds);
@@ -205,16 +204,10 @@ export async function POST(req) {
       }
 
       const list = await getSections(supabaseAdmin);
-      let section = body.id ? list.find((s) => s.id === body.id) : null;
-      if (body.id && !section) return NextResponse.json({ error: 'No existe esa sección.' }, { status: 404 });
-      if (!section) {
-        const number = list.reduce((m, s) => Math.max(m, Number(s.number) || 0), 0) + 1;
-        section = { id: `s${Date.now().toString(36)}`, number, tokenHash: null };
-        list.push(section);
+      const section = list.find(s => s.id === body.id);
+      if (!section || !updateTerminal(section, body, sellerIds)) {
+        return NextResponse.json({ error: 'Terminal, planta o papel no válido.' }, { status: 400 });
       }
-      section.name = name;
-      section.active = body.active !== false;
-      section.sellerIds = sellerIds;
       await saveSections(supabaseAdmin, list);
       const { tokenHash, ...publicSection } = section;
       return NextResponse.json({ success: true, section: { ...publicSection, linked: !!tokenHash, label: sectionLabel(section) } });
@@ -225,6 +218,7 @@ export async function POST(req) {
       const list = await getSections(supabaseAdmin);
       const section = list.find((s) => s.id === body.id);
       if (!section) return NextResponse.json({ error: 'No existe esa sección.' }, { status: 404 });
+      if (!section.active) return NextResponse.json({ error: 'Primero activá la terminal.' }, { status: 409 });
       const token = newSectionToken();
       section.tokenHash = hashSecret(`section:${token}`);
       await saveSections(supabaseAdmin, list);
@@ -258,7 +252,12 @@ export async function POST(req) {
       const { orderId } = body;
       if (!orderId) return NextResponse.json({ error: 'Falta orderId.' }, { status: 400 });
 
-      const { error } = await supabaseAdmin.rpc('pos_void_local', { order_key: orderId });
+      if (!body.branch || !String(body.reason||'').trim()) return NextResponse.json({error:'Indicá local y motivo.'},{status:400});
+      const {data:auth}=await supabaseAdmin.auth.getUser(req.headers.get('authorization').slice(7).trim());
+      if(!auth?.user) return NextResponse.json({error:'Sesión vencida.'},{status:401});
+      const { error } = await supabaseAdmin.rpc('void_branch_sale', {
+        ticket:orderId,store:body.branch,operator_id:auth.user.id,reason_text:String(body.reason).trim()
+      });
       if (error?.code === 'P4002') {
         return NextResponse.json({ error: 'Esta venta local no se puede anular.' }, { status: 409 });
       }

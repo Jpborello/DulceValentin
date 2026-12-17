@@ -1,5 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Compilar la auditoría sin pisar los módulos del servidor de desarrollo.
+  distDir: process.env.DV_AUDIT_BUILD === '1' ? '.next-audit' : '.next',
   reactStrictMode: true,
   // El service worker de la PWA nunca se tiene que quedar viejo en el
   // navegador: si no, los celulares siguen con la version anterior.
