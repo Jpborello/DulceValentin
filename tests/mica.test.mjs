@@ -145,3 +145,30 @@ test('Alias de hoy conserva todos los cobros y separa los topes',async()=>{
   assert.match(msg,/pausada .*100.*pausado/);
   assert.doesNotMatch(msg,/sin movimientos|activa|archivada/);
 });
+
+import {earnedReport} from '../src/lib/micaAnalytics.mjs';
+test('La consulta de Caren no hereda el período ni suma otras vendedoras o saldos',async()=>{
+  const previous=plan({kind:'comisiones',period:'mes'},today);
+  const sellers=[{id:1,name:'Caren'},{id:2,name:'Sol'}];
+  const sale={sale_date:today,seller_id:1,amount:100};
+  for(const q of ['comision venderoa caren de hoy','¿Cuánto generó Caren de comisión hoy?','Comisión de la vendedora Caren hoy','¿Cuánto comisionó Caren hoy?']){
+    const p=await interpret(q,previous,today,offline);
+    assert.deepEqual([p.seller,p.from,p.to,p.earnedOnly],['caren',today,today,true]);
+    const msg=earnedReport(p,[sale,{...sale,pos_commission:3},{...sale,voided_at:today},{...sale,sale_date:'2026-12-16'},{...sale,seller_id:2,pos_commission:999}],sellers,[{seller_id:1,pct:10,effective_date:today}]);
+    assert.match(msg,/Caren.*17\/12\/2026\nGeneró .*13/);
+    assert.doesNotMatch(msg,/saldo|total|Sol/i);
+    const yesterday=await interpret('¿Y ayer?',p,today,offline);
+    assert.equal(yesterday.seller,'caren');
+    assert.equal(yesterday.from,'2026-12-16');
+    assert.match(earnedReport(p,[],sellers,[]),/Generó .*0/);
+    assert.match(earnedReport(p,[],[],[]),/No encontré/);
+    assert.match(earnedReport(p,[],[...sellers,{id:3,name:'Caren López'}],[]),/nombre completo/);
+  }
+});
+test('Comisiones de hoy y saldos acumulados son consultas distintas',async()=>{
+  const p=await interpret('Comisiones de hoy',null,today,offline);
+  assert.equal(p.earnedOnly,true);
+  assert.equal(p.from,today);
+  assert.equal(p.seller,undefined);
+  assert.ok(!(await interpret(questions.comisiones,null,today,offline)).earnedOnly);
+});

@@ -79,6 +79,25 @@ export function balances(p,sales,staff,rates,advances,payments){
     'Los saldos negativos se muestran aparte del total a pagar.');
 }
 
+export function earnedReport(p,sales,staff,rates){
+  let sellers=staff;
+  if(p.seller){
+    const normalized=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ');
+    sellers=staff.filter(s=>{
+      const name=normalized(s.name||'');
+      return name===p.seller||name.startsWith(p.seller+' ');
+    });
+    if(!sellers.length)return 'No encontré esa vendedora. Escribí su nombre como figura en Equipo.';
+    if(sellers.length!==1)return 'Hay más de una vendedora con ese nombre. Pasame el nombre completo.';
+  }
+  const rows=sales.filter(r=>!r.voided_at&&r.sale_date>=p.from&&r.sale_date<=p.to);
+  const amounts=sellers.map(s=>({name:s.name,amount:commissionOf(rows.filter(r=>r.seller_id===s.id),rates,s.id)}));
+  const head=dates(p.from,p.to);
+  if(p.seller)return lines('Comisión de '+amounts[0].name+' · '+head,'Generó '+money(amounts[0].amount));
+  return lines('Comisiones generadas · '+head,'Total '+money(sum(amounts)),
+    amounts.filter(s=>s.amount).sort((a,b)=>b.amount-a.amount).map(s=>s.name+' · '+money(s.amount)));
+}
+
 export function aliasReport(head,rows,aliases){
   const transfers=rows.filter(r=>r.payment_method==='transferencia'&&!r.voided_at);
   const totals=grouped(transfers,'alias_id');
@@ -152,6 +171,7 @@ export async function report(db,p){
     return lines('Libro general · fecha de venta '+head,rows.length+' registros anulados · '+money(sum(rows)),'No implica que se haya reintegrado el dinero.');
   }
   if(k==='comisiones'){
+    if(p.earnedOnly)return earnedReport(p,...await Promise.all([saleRows(db,p),roster(db),ratesThrough(db,p.to)]));
     const all={from:'1900-01-01',to:p.to};
     const inputs=await Promise.all([saleRows(db,all),roster(db),
       ratesThrough(db,p.to),
