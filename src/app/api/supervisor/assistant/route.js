@@ -1,38 +1,19 @@
-import { createClient } from '@supabase/supabase-js';
-import { supervisorEmail } from '@/lib/micaReports.mjs';
-
+import {micaDb,isSupervisor,router,transcribe} from '@/lib/micaServer.mjs';
 import { interpret } from '@/lib/micaIntent.mjs';
 import { report } from '@/lib/micaAnalytics.mjs';
 
 const reply=(answer,status=200)=>Response.json({answer},{status,headers:{'Cache-Control':'private, no-store'}});
 const calls=[];
-const supabaseUrl=process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || 'https://revrbrrzlnweuxwhpgei.supabase.co';
-
-async function router(path,body) {
-  const key=process.env.MICA_OPENROUTER_KEY?.trim();
-  if(!key) throw Error('Proveedor sin configurar');
-  const res=await fetch('https://openrouter.ai/api/v1/'+path,{
-    method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
-    signal:AbortSignal.timeout(20000),body:JSON.stringify(body)
-  });
-  if(res.status===402)throw Object.assign(new Error('Saldo insuficiente'),{credit:true});
-  if(!res.ok) throw Error('Proveedor no disponible');
-  return res.json();
-}
-
 export async function POST(req) {
   const token=req.headers.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];
   if(!token) return reply('Iniciá sesión.',401);
   let stage='config';
   try {
-    const db=createClient(supabaseUrl,process.env.SUPABASE_SERVICE_ROLE_KEY,
-      {auth:{persistSession:false,autoRefreshToken:false}});
+    const db=micaDb();
     stage='auth';
     const {data:{user},error}=await db.auth.getUser(token);
     if(error || !user) return reply('Sesión vencida.',401);
-    if(user.email?.toLowerCase()!==supervisorEmail) return reply('Acceso restringido.',403);
-    const {data:staff,error:denied}=await db.from('staff').select('role,active').eq('auth_user_id',user.id).maybeSingle();
-    if(denied || !staff?.active || staff.role!=='admin') return reply('Acceso restringido.',403);
+    if(!await isSupervisor(db,user))return reply('Acceso restringido.',403);
     const now=Date.now();
     while(calls.length && calls[0]<now-60000) calls.shift();
     if(calls.length>=12) return reply('Esperá un minuto antes de volver a consultar.',429);
@@ -44,9 +25,9 @@ export async function POST(req) {
       if(!size || size>2000000) return reply('Grabá un audio más breve.',413);
       const audio=Buffer.from(await req.arrayBuffer());
       if(audio.length!==size) return reply('Audio incompleto.',400);
-      const result=await router('audio/transcriptions',{model:'openai/whisper-1',language:'es',input_audio:{format,data:audio.toString('base64')}});
-      if(!result.text?.trim()) return reply('No pude entender la grabación.',422);
-      return reply(result.text.trim());
+      const transcript=await transcribe(audio,format);
+      if(!transcript)return reply('No pude entender la grabación.',422);
+      return reply(transcript);
     }
     if(Number(req.headers.get('content-length'))>2400) return reply('Consulta demasiado larga.',413);
     const {text,previous}=await req.json().catch(()=>null)||{};

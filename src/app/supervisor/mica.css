@@ -77,3 +77,10 @@
 .mica-welcome .mica-begin{justify-content:center;background:#bc165b;border-color:#e8488d;margin-top:14px}
 .mica-panel .mica-head button{padding:8px}
 @media(max-width:380px){.mica-panel .mica-head{gap:5px;font-size:14px}.mica-panel .mica-head button{padding:6px}}
+.mica-telegram{border:1px solid #61447b;border-radius:16px;padding:12px;font:14px/1.5 system-ui}
+.mica-telegram summary{display:flex;align-items:center;gap:8px;color:#ffc3de;cursor:pointer}
+.mica-telegram summary::after{content:'+';margin-left:auto}
+.mica-telegram[open] summary::after{content:'−'}
+.mica-telegram a{display:block;color:#a4ddff;text-decoration:underline}
+.mica-telegram input{width:100%;box-sizing:border-box}
+.mica-telegram p{margin:10px 0}

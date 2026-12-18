@@ -6,6 +6,7 @@ import {Sparkles,Mic,Send,X,RotateCcw,LayoutGrid,Volume2,Pause,ChevronRight,Circ
 import {adminFetch} from '@/lib/adminFetch';
 import {questions} from '@/lib/micaReports.mjs';
 import './mica.css';
+import MicaTelegram from './MicaTelegram';
 
 const sections=[
   ['Ventas','dia','comparar','mejor','ranking','lider','tickets','locales'],
@@ -207,6 +208,7 @@ export default function MicaAssistant(){
       <button className="mica-toggle" disabled={!!status} aria-expanded={menu} onClick={()=>setMenu(!menu)}><LayoutGrid size={17}/>{menu?'Volver al chat':'Explorar 19 informes'}</button>
       {menu && <div className="mica-options">
         <h2>¿Qué querés revisar?</h2>
+        <MicaTelegram />
         {sections.map(([name,...keys])=><section key={name}><h3>{name}</h3>
           {keys.map(k=><button key={k} disabled={!!status} onClick={()=>ask(questions[k])}>{questions[k]}</button>)}
         </section>)}
