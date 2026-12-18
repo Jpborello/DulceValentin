@@ -34,3 +34,46 @@
   .mica-follow{flex-wrap:nowrap;overflow-x:auto;flex-shrink:0}
   .mica-follow button{white-space:nowrap}
 }
+.mica-float{
+  position:fixed;right:max(20px,env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom));
+  z-index:81;display:flex;align-items:center;gap:9px;pointer-events:none;
+}
+.mica-float button,.mica-panel .mica-mic{
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+}
+.mica-float button{
+  pointer-events:auto;display:grid;place-items:center;width:58px;height:58px;border-radius:50%;
+  color:white;background:#bd185b;border:2px solid #ffffff59;box-shadow:0 5px 18px #190e2b55;cursor:pointer;
+}
+.mica-float svg,.mica-mic svg{pointer-events:none}
+.mica-float span{
+  background:#291937;color:white;font:600 13px/1.4 system-ui;border-radius:14px;padding:8px 12px;
+  box-shadow:0 2px 12px #13072522;max-width:calc(100vw - 120px);
+}
+.mica-float button.talking,.mica-panel button.talking{
+  background:#c52040;box-shadow:0 0 0 6px #ff477755;
+}
+.mica-float button:focus-visible{outline:3px solid #ffb1d4;outline-offset:3px}
+@media(max-width:1050px){
+  .mica-float{bottom:calc(80px + env(safe-area-inset-bottom));right:16px}
+  .mica-float button{width:54px;height:54px}
+  .mica-float span{font-size:12px}
+}
+.mica-welcome{min-height:0;overflow:auto;text-align:center;padding:6px 4px 18px;line-height:1.5}
+.mica-orb{display:grid;place-items:center;width:72px;height:72px;margin:13px auto 22px;color:white;border:1px solid #ffb6da;border-radius:50%;background:radial-gradient(circle at 30% 18%,#ff9abe,#cb216b 48%,#6b2bb0);box-shadow:0 0 0 7px #ec509924,0 0 0 14px #cf5df414}
+@media(prefers-reduced-motion:no-preference){
+  .mica-orb{animation:mica-breathe 3s ease-in-out infinite alternate}
+  .mica-orb.speaking{animation-duration:.48s}
+  @keyframes mica-breathe{to{transform:scale(1.09);box-shadow:0 0 0 9px #ec509932,0 0 24px 16px #cf5df420}}
+}
+.mica-welcome h2{font:30px Georgia,serif;margin:0 0 8px}
+.mica-welcome p{font-size:15px;color:#f0e4f9;margin:0 auto;max-width:36ch}
+.mica-welcome button{width:100%;justify-content:space-between;margin:7px 0;text-align:left;font:500 14px/1.4 system-ui}
+.mica-welcome .mica-listen{width:auto;margin:12px auto;background:transparent;color:#ffb6d9;padding:8px 14px}
+.mica-how{display:flex;gap:10px;margin:16px 0;padding:14px;text-align:left;background:#180f24;border-radius:16px;font-size:14px}
+.mica-how svg,.mica-welcome button svg{flex-shrink:0;color:#ffafd3}
+.mica-how small{display:block;margin-top:6px}
+.mica-welcome h3{font:600 14px system-ui;text-align:left;margin:18px 0 10px;color:#f9c2dd}
+.mica-welcome .mica-begin{justify-content:center;background:#bc165b;border-color:#e8488d;margin-top:14px}
+.mica-panel .mica-head button{padding:8px}
+@media(max-width:380px){.mica-panel .mica-head{gap:5px;font-size:14px}.mica-panel .mica-head button{padding:6px}}

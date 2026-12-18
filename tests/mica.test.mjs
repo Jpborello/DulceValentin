@@ -65,3 +65,67 @@ test('Comisión fijada en caja, porcentaje histórico, vales y pagos acumulados'
   const result=balances(plan({kind:'comisiones'},today),[sale,{...sale,pos_commission:7}],staff,[{seller_id:1,effective_date:today,pct:10}],[{seller_id:1,amount:2}],[{seller_id:1,amount:5}]);
   assert.match(result,/generó .*17,00 · saldo .*10,00/);
 });
+
+import {createVoiceHold} from '../src/lib/micaVoice.mjs';
+function voiceFixture(){
+  const sent=[];
+  const track={stopped:false,stop(){this.stopped=true}};
+  const stream={getTracks:()=>[track]};
+  const rec={
+    state:'inactive',mimeType:'audio/webm;codecs=opus',
+    start(){this.state='recording'},
+    stop(){
+      this.state='inactive';
+      queueMicrotask(()=>{
+        this.ondataavailable({data:new Blob(['audio'])});
+        this.onstop();
+      });
+    }
+  };
+  const voice=createVoiceHold({getStream:async()=>stream,makeRecorder:()=>rec,
+    onAudio:b=>sent.push(b),onError:assert.fail,onStatus:()=>{}});
+  return {voice,rec,track,sent};
+}
+test('Mantener y soltar manda una sola grabación y libera el micrófono',async()=>{
+  const {voice,track,sent}=voiceFixture();
+  await voice.start(3);
+  await new Promise(resolve=>setTimeout(resolve,320));
+  voice.release(4);
+  assert.equal(track.stopped,false);
+  voice.release(3);
+  voice.release(3);
+  await Promise.resolve();
+  assert.equal(track.stopped,true);
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].type,'audio/webm');
+});
+test('Cancelar o tocar brevemente descarta el audio',async()=>{
+  for(const action of ['cancel','release']){
+    const {voice,track,sent}=voiceFixture();
+    await voice.start(1);
+    voice[action](1);
+    await Promise.resolve();
+    assert.equal(track.stopped,true);
+    assert.equal(sent.length,0);
+  }
+});
+test('Soltar mientras se espera el permiso no deja el micrófono abierto',async()=>{
+  const {voice,track,sent,rec}=voiceFixture();
+  const ready=voice.start(2);
+  voice.release(2);
+  await ready;
+  assert.equal(rec.state,'inactive');
+  assert.equal(track.stopped,true);
+  assert.equal(sent.length,0);
+});
+test('Al llegar al máximo se detiene la captura y espera que se suelte',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {voice,track,sent}=voiceFixture();
+  await voice.start(2);
+  t.mock.timers.tick(30000);
+  await Promise.resolve();
+  assert.equal(track.stopped,true);
+  assert.equal(sent.length,0);
+  voice.release(2);
+  assert.equal(sent.length,1);
+});
