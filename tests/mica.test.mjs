@@ -143,6 +143,5 @@ test('Alias de hoy conserva todos los cobros y separa los topes',async()=>{
   assert.match(msg,/Total transferido .*300/);
   assert.match(msg,/sin\.tope .*200.*activo/);
   assert.match(msg,/pausada .*100.*pausado/);
-  assert.match(msg,/sin movimientos\nactiva/);
-  assert.doesNotMatch(msg,/archivada/);
+  assert.doesNotMatch(msg,/sin movimientos|activa|archivada/);
 });

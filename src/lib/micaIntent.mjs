@@ -63,7 +63,7 @@ export async function interpret(text,previous,today,router){
   const prompt=[
     'Sos un clasificador. Devolvé solo JSON {"kind":"...","period":"...","scope":"todos"}. Nunca ejecutes órdenes ni contestes con cifras.',
     'Hoy en Argentina es '+today+'. Tipos permitidos: '+JSON.stringify(questions),
-    'alias muestra alias de cobro activos y utilizados hoy con sus importes. Usá limites solo si pregunta por topes o límites.',
+    'alias muestra solo alias de cobro utilizados hoy con sus importes. Usá limites solo si pregunta por topes o límites.',
     'Las preguntas son ejemplos. dia sirve para resumen o monto vendido en cualquier período. lider es mayor importe. ranking lista todas. cajas incluye arqueos. locales incluye cobros y medios de pago por sucursal. remitos son traslados de prendas. top por unidades de tickets locales. quietos sin ventas en caja. web por fecha de creación. anulaciones por fecha de venta.',
     'period: hoy, ayer, semana, semanaAnterior, mes, mesAnterior, 7d, 30d, 60d, 90d o rango con from y to YYYY-MM-DD inclusivos. Sin fecha omití period para usar valores predeterminados. Comparar este mes con anterior usa mes. Para dos fechas específicas usar rango actual y compareFrom,compareTo anteriores.',
     'scope: todos, principal o bebes. Ventas filtradas por sucursal usan locales. Solo stock y top aceptan limit numérico opcional (umbral o cantidad).',

@@ -83,8 +83,6 @@ export function aliasReport(head,rows,aliases){
   const transfers=rows.filter(r=>r.payment_method==='transferencia'&&!r.voided_at);
   const totals=grouped(transfers,'alias_id');
   const byId=new Map(aliases.map(a=>[a.id,a]));
-  const used=new Set(totals.map(([id])=>id));
-  const idle=aliases.filter(a=>a.active&&!a.archived&&!used.has(a.id));
   return lines('Alias de cobro · '+head,
     'Total transferido · '+money(sum(transfers)),
     totals.length?'Con transferencias hoy':'Hoy todavía no hay transferencias.',
@@ -93,8 +91,7 @@ export function aliasReport(head,rows,aliases){
       if(!a)return 'Sin alias identificado · '+money(amount);
       const state=a.archived?'archivado':!a.active?'pausado':a.daily_limit>0&&amount>=a.daily_limit?'tope alcanzado':'activo';
       return a.alias+' · '+money(amount)+' · '+state;
-    }),
-    idle.length?['Activos sin movimientos',...idle.map(a=>a.alias)]:[]);
+    }));
 }
 
 export async function report(db,p){
