@@ -7,7 +7,7 @@
 
 export const OWNER_WHATSAPP = '5493412172269'; // Mica (dueña) — cierre de jornada
 
-const METHOD = { efectivo: 'Efectivo', transferencia: 'Transferencia', tarjeta: 'Tarjeta', otro: 'Otro' };
+const METHOD = { efectivo: 'Efectivo', transferencia: 'Transferencia', indumentaria: 'Indumentaria', tarjeta: 'Tarjeta', otro: 'Otro' };
 const MONEY_FMT = '"$" #,##0;[Red]-"$" #,##0';
 const money = (n) => `${Number(n) < 0 ? '−' : ''}$${Math.abs(Number(n || 0)).toLocaleString('es-AR', { maximumFractionDigits: 2 })}`;
 const fmtDate = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' });

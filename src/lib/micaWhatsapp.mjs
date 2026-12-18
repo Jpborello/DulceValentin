@@ -1,5 +1,6 @@
 import {createHash,randomUUID,timingSafeEqual} from 'node:crypto';
 import {questions} from './micaReports.mjs';
+import {actionReply,help} from './micaActions.mjs';
 const digest=value=>createHash('sha256').update(value).digest('hex');
 
 function chunks(text){
@@ -133,7 +134,7 @@ async function voiceInput(c,d,body){
 
 const menu='¡Hola, Mica! Podés escribirme o mandar un audio de hasta 30 segundos. Las consultas libres y audios usan OpenRouter. Evitá datos personales.\n\n'+
   Object.entries(questions).map(([k,v])=>'/'+k+' · '+v).join('\n')+
-  '\n/nuevo · Reiniciar conversación\n/desvincular · Desactivar WhatsApp';
+  '\n/nuevo · Reiniciar conversación\n/desvincular · Desactivar WhatsApp\n\n'+help;
 
 export async function receive(body,c,{db,store=storage(db,c.owner),send=text=>sendText(c,text),checkGroup=()=>privateGroup(c),
   decode=transcribe,query=context=>report(db,context),now=Date.now()}={}){
@@ -155,14 +156,14 @@ export async function receive(body,c,{db,store=storage(db,c.owner),send=text=>se
   const recent=Object.fromEntries(Object.entries(row.recent).filter(([,at])=>now-at<660000));
   if(recent[id]||!await store.allowed()||!await checkGroup())return;
   if(text==='/desvincular'){
-    await store.save(row,{enabled:false,context:null});
+    await store.save(row,{enabled:false,context:null,pending:null});
     return;
   }
   if(Object.values(recent).filter(at=>now-at<60000).length>=12)return;
   recent[id]=now;
   const previous=now-Date.parse(row.seen_at)<900000?row.context:null;
   const current=await store.save(row,{recent,binding:c.binding,seen_at:new Date(now).toISOString(),
-    context:text==='/nuevo'?null:previous});
+    context:text==='/nuevo'?null:previous,pending:text==='/nuevo'||row.pending?.expires<=now?null:row.pending??null});
   if(!current)throw Error('Conflicto de reserva');
   async function answer(value){
     if(!await store.allowed())return;
@@ -189,13 +190,21 @@ export async function receive(body,c,{db,store=storage(db,c.owner),send=text=>se
         return answer('Recibí el audio pero no pude transcribirlo. Probá escribirme la consulta.');
       }
       if(!prompt)return answer('No escuché la consulta. ¿Me la repetís?');
-    }else if(text.startsWith('/')){
+    }else if(text.startsWith('/')&&!/^\/(?:confirmar|cancelar)\b/i.test(text)){
       const name=text.slice(1).toLowerCase();
       if(!Object.hasOwn(questions,name))return answer('Consultá /menu para ver los informes.');
       prompt=questions[name];
     }
     if(!prompt||prompt.length>400)return answer('Escribime en hasta 400 caracteres.');
     const today=new Date(now).toLocaleDateString('sv-SE',{timeZone:'America/Argentina/Buenos_Aires'});
+    let action;
+    try{
+      action=await actionReply({text:prompt,voice:!!voice,db,store,current,c,today,now,
+        verify:async()=>await store.allowed()&&await checkGroup()});
+    }catch{
+      return answer('No pude verificar el resultado. Revisá Ventas antes de repetir la operación.');
+    }
+    if(action)return answer(action);
     const context=await interpret(prompt,previous,today,(path,payload)=>
       router(path,{...payload,model:'deepseek/deepseek-v3.2',reasoning:{enabled:false}}));
     if(!context)return answer('No identifiqué el informe. Consultá /menu.');

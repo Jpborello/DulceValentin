@@ -145,3 +145,97 @@ test('Verifica duración de Opus sin segundos y evita enviar archivos desconocid
     await f.run();assert.equal(f.sent[0]==='dia',samples===48000n);
   }
 });
+
+import {parseAction} from '../src/lib/micaActions.mjs';
+test('Los comandos nunca infieren efectivo, alias parciales ni importes ambiguos',()=>{
+  assert.deepEqual(parseAction('Venderoa Caren sacó un vale por 10 mil pesos en concepto de indurmentria'),{kind:'advance',name:'caren',amount:10000});
+  assert.equal(parseAction('Vale Caren 10.000 por indumentaria').amount,10000);
+  assert.equal(parseAction('Agregá un alias del día mili.x.x').alias,'mili.x.x');
+  assert.equal(parseAction('Cambiá el alias anterior.mp por nuevo.mp').kind,'replace');
+  assert.equal(parseAction('Pausá el alias mili.x.x').kind,'pause');
+  for(const x of ['Vale Caren 10,50 por ropa','Vale Caren 500 efectivo','Vale Caren 0 por ropa','Agregá un alias del día','Cambiá el alias anterior.mp'])assert.ok(parseAction(x).error);
+  assert.equal(parseAction('alias de hoy'),null);
+  assert.equal(parseAction('alias activos'),null);
+  assert.equal(parseAction('Agregá un alias del día el alias mili.x.x').alias,'mili.x.x');
+});
+
+test('Migraciones y confirmaciones reales en Postgres aislado',async()=>{
+  const pg=new PGlite();
+  try{
+    const owner='11111111-1111-4111-8111-111111111111';
+    const seller='22222222-2222-4222-8222-222222222222';
+    await pg.exec(`
+      create role anon; create role authenticated; create role service_role bypassrls;
+      create table staff(id uuid primary key,auth_user_id uuid,name text,active boolean,role text);
+      insert into staff values(gen_random_uuid(),'${owner}','Mica',true,'admin'),('${seller}',null,'Caren',true,'vendedora');
+      create table seller_advances(id serial primary key,client_ref uuid unique,seller_id uuid,advance_date date,amount numeric,note text,created_by uuid,payment_method text check(payment_method in ('efectivo','transferencia')));
+      create table payment_aliases(id uuid primary key default gen_random_uuid(),alias text,active boolean,archived boolean,created_at timestamptz,updated_at timestamptz,sort int);
+      grant all on staff,seller_advances,payment_aliases to service_role;
+      grant usage on all sequences in schema public to service_role;
+    `);
+    for(const file of ['202612190001_mica_whatsapp','202612190002_mica_actions'])
+      await pg.exec(readFileSync('supabase/migrations/'+file+'.sql','utf8'));
+    const sql='select public.mica_apply_action($1,$2,$3,$4) as result';
+    for(const role of ['anon','authenticated']){
+      await pg.exec('reset role; set role '+role);
+      await assert.rejects(pg.query(sql,[owner,'x',owner,'x']));
+      await assert.rejects(pg.query('select * from mica_action_log'));
+    }
+    await pg.exec('reset role;set role service_role; update mica_whatsapp set enabled=true');
+    const f=fixture();
+    const read=async()=> (await pg.query('select * from mica_whatsapp')).rows[0];
+    let last;
+    f.opts.store={allowed:async()=>true,read,save:async(row,fields)=>{
+      const params=Object.values(fields);
+      const updates=Object.keys(fields).map((k,i)=>k+'=$'+(i+1));
+      return (await pg.query('update mica_whatsapp set revision=gen_random_uuid(),'+updates.join(',')+' where revision=$'+(params.length+1)+' returning *',[...params,row.revision])).rows[0];
+    }};
+    f.opts.db={from(table){
+      return {select(){return this},eq(){return this},then(resolve,reject){
+        // PostgREST returns JSON timestamps with PostgreSQL microsecond precision.
+        pg.query('select row_to_json(t) as item from '+table+' t').then(r=>resolve({data:r.rows.map(x=>x.item),count:r.rows.length}),reject);
+      }};
+    },async rpc(name,args){
+      assert.equal(name,'mica_apply_action');
+      last=Object.values(args);
+      return {data:(await pg.query(sql,last)).rows[0].result};
+    }};
+    const cfg={...c,owner};
+    let i=0;
+    const ask=async text=>{
+      f.body.data.key.id=String(++i);
+      f.body.data.message={conversation:text};
+      const before=f.sent.length;
+      await receive(f.body,cfg,f.opts);
+      assert.equal(f.sent.length,before+1);
+      return f.sent.at(-1);
+    };
+    const prepare=async text=>(await ask(text)).match(/CONFIRMAR [0-9]{6}/)?.[0];
+    const advance='Vale Caren 10.000 por indumentaria';
+    const cancel=await prepare(advance);assert.ok(cancel);
+    await ask('cancelar');
+    assert.match(await ask(cancel),/vigente/);
+    const expired=await prepare(advance);
+    await pg.exec("update mica_whatsapp set pending=jsonb_set(pending,'{expires}','0')");
+    assert.match(await ask(expired),/vigente/);
+    const confirm=await prepare(advance);
+    assert.equal((await pg.query('select * from seller_advances')).rows.length,0);
+    assert.match(await ask(confirm),/Registrado/);
+    assert.equal((await pg.query(sql,last)).rows[0].result,'expired');
+    assert.match(await ask(confirm),/vigente/);
+    const advances=(await pg.query('select * from seller_advances')).rows;
+    assert.equal(advances.length,1);assert.equal(advances[0].seller_id,seller);
+    assert.equal(Number(advances[0].amount),10000);assert.equal(advances[0].payment_method,'indumentaria');
+    // Start another minute of activity without exceeding the 12 requests/minute cap.
+    await pg.exec("update mica_whatsapp set recent='{}'");
+    const add=await prepare('Agregá alias mili.x.x');
+    assert.match(await ask(add),/Registrado/);
+    const change='Cambiá el alias mili.x.x por nuevo.mp';
+    const stale=await prepare(change);
+    await pg.exec("update payment_aliases set updated_at=now()+interval '1 minute'");
+    assert.match(await ask(stale),/cambiaron/);
+    assert.match(await ask(await prepare(change)),/Registrado/);
+    assert.deepEqual((await pg.query('select alias,active from payment_aliases order by sort')).rows,[{alias:'mili.x.x',active:false},{alias:'nuevo.mp',active:true}]);
+    assert.equal((await pg.query('select * from mica_action_log')).rows.length,3);
+  }finally{await pg.close();}
+});

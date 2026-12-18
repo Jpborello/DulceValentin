@@ -42,7 +42,7 @@ function useAliasSearch(aliases, selected) {
 }
 
 const PERIODS = { day: 'Día', week: 'Semana', month: 'Mes' };
-const METHOD_LABEL = { efectivo: 'Efectivo', transferencia: 'Transferencia', tarjeta: 'Tarjeta', otro: 'Otro', dividido: 'Dividido (Efvo + Transf)' };
+const METHOD_LABEL = { efectivo: 'Efectivo', transferencia: 'Transferencia', indumentaria: 'Indumentaria', tarjeta: 'Tarjeta', otro: 'Otro', dividido: 'Dividido (Efvo + Transf)' };
 const QUEUE_KEY = 'dv_ventas_queue';
 const BIG_AMOUNT = 1000000; // por encima de esto se pide confirmar
 
