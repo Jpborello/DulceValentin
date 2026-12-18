@@ -79,6 +79,24 @@ export function balances(p,sales,staff,rates,advances,payments){
     'Los saldos negativos se muestran aparte del total a pagar.');
 }
 
+export function aliasReport(head,rows,aliases){
+  const transfers=rows.filter(r=>r.payment_method==='transferencia'&&!r.voided_at);
+  const totals=grouped(transfers,'alias_id');
+  const byId=new Map(aliases.map(a=>[a.id,a]));
+  const used=new Set(totals.map(([id])=>id));
+  const idle=aliases.filter(a=>a.active&&!a.archived&&!used.has(a.id));
+  return lines('Alias de cobro · '+head,
+    'Total transferido · '+money(sum(transfers)),
+    totals.length?'Con transferencias hoy':'Hoy todavía no hay transferencias.',
+    totals.map(([id,amount])=>{
+      const a=byId.get(id);
+      if(!a)return 'Sin alias identificado · '+money(amount);
+      const state=a.archived?'archivado':!a.active?'pausado':a.daily_limit>0&&amount>=a.daily_limit?'tope alcanzado':'activo';
+      return a.alias+' · '+money(amount)+' · '+state;
+    }),
+    idle.length?['Activos sin movimientos',...idle.map(a=>a.alias)]:[]);
+}
+
 export async function report(db,p){
   const head=dates(p.from,p.to),k=p.kind;
   const catalog=()=>read(db,'products','name,code,stock,is_active');
@@ -145,8 +163,9 @@ export async function report(db,p){
     return balances(p,...inputs);
   }
   const rows=await saleRows(db,p);
-  if(k==='alias'){
+  if(k==='alias'||k==='limites'){
     const aliases=await read(db,'payment_aliases','alias,daily_limit,active,archived');
+    if(k==='alias')return aliasReport(head,rows,aliases);
     const totals=new Map(grouped(rows.filter(r=>r.payment_method==='transferencia'),'alias_id'));
     const tracked=aliases.filter(a=>a.active&&!a.archived&&a.daily_limit>0).map(a=>({...a,used:totals.get(a.id)||0})).sort((a,b)=>b.used/b.daily_limit-a.used/a.daily_limit);
     return lines('Alias activos con límite diario · '+head,'Al menos al 80% · '+tracked.filter(a=>a.used>=a.daily_limit*.8).length,

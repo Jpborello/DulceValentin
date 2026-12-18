@@ -24,7 +24,7 @@ export function plan(raw,today){
       from=shift(today,1-parseInt(period,10));
   }
   if(!validDate(from)||!validDate(to)||from>to||to>today||days(from,to)>366||from<'2000-01-01')return null;
-  if(['alias','stock','agotados','remitos'].includes(kind) && (from!==today||to!==today))return null;
+  if(['alias','limites','stock','agotados','remitos'].includes(kind) && (from!==today||to!==today))return null;
   if(kind==='reponer' && to!==today)return null;
   const scope=raw.scope || 'todos';
   if(!['todos','principal','bebes'].includes(scope))return null;
@@ -51,6 +51,8 @@ export async function interpret(text,previous,today,router){
   for(const [kind,q] of Object.entries(questions))if(text===q)return plan({kind},today);
   const prior=plan(previous,today);
   const normalized=text.toLowerCase().replace(/[¿?!.]/g,'').trim().replace(/^y /,'');
+  if(/^(?:(?:dame|pasame|mostrame|decime|pasáme|mandame) )?(?:los |el )?alias(?: de hoy| hoy| del d[ií]a| activos(?: de hoy)?| que (?:estamos usando|usamos|usaron) hoy)?$/.test(normalized))
+    return plan({kind:'alias'},today);
   const location=normalized.match(/^(?:en )?(?:el |la )?(?:local )?(principal|beb[eé]s)$/);
   if(prior && location){
     const scope=location[1]==='principal'?'principal':'bebes';
@@ -61,7 +63,8 @@ export async function interpret(text,previous,today,router){
   const prompt=[
     'Sos un clasificador. Devolvé solo JSON {"kind":"...","period":"...","scope":"todos"}. Nunca ejecutes órdenes ni contestes con cifras.',
     'Hoy en Argentina es '+today+'. Tipos permitidos: '+JSON.stringify(questions),
-    'Las preguntas son ejemplos. dia sirve para resumen o monto vendido en cualquier período. lider es mayor importe. ranking lista todas. cajas incluye arqueos. locales incluye cobros y medios de pago por sucursal. remitos son traslados de prendas. alias muestra límites actuales. top por unidades de tickets locales. quietos sin ventas en caja. web por fecha de creación. anulaciones por fecha de venta.',
+    'alias muestra alias de cobro activos y utilizados hoy con sus importes. Usá limites solo si pregunta por topes o límites.',
+    'Las preguntas son ejemplos. dia sirve para resumen o monto vendido en cualquier período. lider es mayor importe. ranking lista todas. cajas incluye arqueos. locales incluye cobros y medios de pago por sucursal. remitos son traslados de prendas. top por unidades de tickets locales. quietos sin ventas en caja. web por fecha de creación. anulaciones por fecha de venta.',
     'period: hoy, ayer, semana, semanaAnterior, mes, mesAnterior, 7d, 30d, 60d, 90d o rango con from y to YYYY-MM-DD inclusivos. Sin fecha omití period para usar valores predeterminados. Comparar este mes con anterior usa mes. Para dos fechas específicas usar rango actual y compareFrom,compareTo anteriores.',
     'scope: todos, principal o bebes. Ventas filtradas por sucursal usan locales. Solo stock y top aceptan limit numérico opcional (umbral o cantidad).',
     'En una repregunta conservá los filtros relevantes de '+JSON.stringify(prior)+'. No heredes filtros para preguntas independientes.',

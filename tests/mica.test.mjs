@@ -129,3 +129,20 @@ test('Al llegar al máximo se detiene la captura y espera que se suelte',async t
   voice.release(2);
   assert.equal(sent.length,1);
 });
+
+import {aliasReport} from '../src/lib/micaAnalytics.mjs';
+test('Alias de hoy conserva todos los cobros y separa los topes',async()=>{
+  for(const msg of ['alias de hoy','¿Qué alias estamos usando hoy?','Pasame los alias de hoy','alias']){
+    assert.equal((await interpret(msg,null,today,offline)).kind,'alias');
+  }
+  assert.equal((await interpret('¿Qué alias están cerca del límite?',null,today,offline)).kind,'limites');
+  const transfer={payment_method:'transferencia',alias_id:1,amount:100};
+  const data=[transfer,transfer,{...transfer,alias_id:2},{...transfer,alias_id:3,voided_at:today},{...transfer,payment_method:'efectivo'}];
+  const accounts=['sin.tope','pausada','activa','archivada'].map((alias,i)=>({alias,id:i+1,active:i!==1,archived:i===3}));
+  const msg=aliasReport(today,data,accounts);
+  assert.match(msg,/Total transferido .*300/);
+  assert.match(msg,/sin\.tope .*200.*activo/);
+  assert.match(msg,/pausada .*100.*pausado/);
+  assert.match(msg,/sin movimientos\nactiva/);
+  assert.doesNotMatch(msg,/archivada/);
+});

@@ -100,3 +100,48 @@ test('Grupo compartido bloquea transcripción y consultas',async()=>{
   f.body.data.message={audioMessage:{seconds:5,mimetype:'audio/ogg'},base64:'T2dnUw=='};
   await f.run();assert.deepEqual(f.sent,[]);
 });
+
+test('Recupera solo la nota autorizada por ID si el webhook no incluye el archivo',async t=>{
+  const f=fixture();
+  f.body.data.message={audioMessage:{seconds:4,mimetype:'audio/ogg; codecs=opus'}};
+  const fetcher=t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    assert.equal(url,c.url+'/chat/getBase64FromMediaMessage/test');
+    assert.deepEqual(JSON.parse(opts.body).message.key,{id:'a',remoteJid:c.group,fromMe:true});
+    return Response.json({base64:'T2dnUw=='});
+  });
+  f.opts.decode=async(bytes,format)=>{
+    assert.equal(format,'ogg');assert.equal(bytes.toString(),'OggS');
+    return 'Dame el informe de hoy';
+  };
+  await f.run();await f.run();
+  assert.deepEqual(f.sent,['dia']);assert.equal(fetcher.mock.callCount(),1);
+});
+test('Lee base64 alternativo con prefijo y detecta el formato por contenido',async t=>{
+  const mock=t.mock.method(globalThis,'fetch',()=>assert.fail());
+  for(const [format,hex] of [['ogg','4f676753'],['webm','1a45dfa3'],['m4a','0000002066747970']]){
+    const f=fixture();
+    f.body.data.message={audioMessage:{seconds:'4'}};
+    f.body.data.base64='data:audio/ogg;base64,'+Buffer.from(hex,'hex').toString('base64');
+    f.opts.decode=async(bytes,kind)=>{assert.equal(kind,format);return 'Dame el informe de hoy'};
+    await f.run();assert.deepEqual(f.sent,['dia']);
+  }
+  assert.equal(mock.mock.callCount(),0);
+});
+test('Rechaza audios extensos y grupos ajenos antes de descargar',async t=>{
+  const mock=t.mock.method(globalThis,'fetch',()=>assert.fail());
+  for(const voice of [{seconds:31},{seconds:4,fileLength:2000001},{seconds:4}]){
+    const f=fixture();f.body.data.message={audioMessage:voice};
+    if(!voice.fileLength&&voice.seconds===4)f.body.data.key.remoteJid='otro@g.us';
+    await f.run();
+  }
+  assert.equal(mock.mock.callCount(),0);
+});
+test('Verifica duración de Opus sin segundos y evita enviar archivos desconocidos',async()=>{
+  for(const samples of [48000n,1500000n]){
+    const bytes=Buffer.alloc(100);bytes.write('OggS');bytes.write('OpusHead',28);
+    bytes.write('OggS',55);bytes[60]=4;bytes.writeBigInt64LE(samples,61);
+    const f=fixture();f.body.data.message={audioMessage:{},base64:bytes.toString('base64')};
+    f.opts.decode=async()=> 'Dame el informe de hoy';
+    await f.run();assert.equal(f.sent[0]==='dia',samples===48000n);
+  }
+});

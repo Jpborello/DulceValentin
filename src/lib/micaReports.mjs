@@ -15,7 +15,8 @@ export const questions = {
   reponer:'¿Qué conviene reponer esta semana?',
   agotados:'Productos agotados',
   remitos:'¿Qué envíos están pendientes?',
-  alias:'¿Qué alias están cerca del límite?',
+  alias:'¿Qué alias estamos usando hoy?',
+  limites:'¿Qué alias están cerca del límite?',
   web:'Pedidos web de esta semana',
   mejor:'Mejor día de ventas del mes',
   anulaciones:'Ventas anuladas este mes'

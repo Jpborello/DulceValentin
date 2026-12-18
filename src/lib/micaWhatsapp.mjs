@@ -83,12 +83,60 @@ export function storage(db,owner){
   };
 }
 
+async function fetchVoice(c,id){
+  const res=await fetch(c.url+'/chat/getBase64FromMediaMessage/'+c.instance,{
+    method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(7000),
+    headers:{apikey:c.key,'Content-Type':'application/json'},
+    body:JSON.stringify({message:{key:{id,remoteJid:c.group,fromMe:true}},convertToMp4:false})
+  });
+  if(!res.ok)return null;
+  const parts=[];
+  let size=0;
+  for await(const part of res.body){
+    size+=part.length;
+    if(size>3000000)return null;
+    parts.push(part);
+  }
+  const media=JSON.parse(Buffer.concat(parts).toString());
+  return media?.base64??media?.data?.base64;
+}
+
+// Some phones omit the duration on short Opus messages. Ogg positions use 48 kHz.
+function shortOpus(bytes){
+  if(bytes.indexOf('OpusHead')!==28)return false;
+  const end=bytes.lastIndexOf('OggS');
+  if(end<=0||end+27>bytes.length||!(bytes[end+5]&4))return false;
+  const samples=bytes.readBigInt64LE(end+6);
+  return samples>0n&&samples<=1440000n;
+}
+
+async function voiceInput(c,d,body){
+  const m=d.message,v=m.audioMessage;
+  const seconds=Number(v.seconds?.low??v.seconds??0);
+  const tooBig='Mandame un audio de hasta 30 segundos y 2 MB.';
+  if(seconds>30||Number(v.fileLength?.low??v.fileLength)>2000000)return {error:tooBig};
+  let raw=[m.base64,d.base64,v.base64,body.base64].find(x=>typeof x==='string'&&x.trim());
+  if(!raw)raw=await fetchVoice(c,d.key.id);
+  if(typeof raw!=='string'||!raw)return {error:'No pude descargar la nota. Probá grabarla de nuevo.'};
+  const data=raw.replace(/^data:audio\/[^,]*;base64,/i,'').replace(/\s/g,'');
+  if(data.length>2666668)return {error:tooBig};
+  const bytes=Buffer.from(data,'base64');
+  if(bytes.length>2000000)return {error:tooBig};
+  let format;
+  if(bytes.toString('latin1',0,4)==='OggS')format='ogg';
+  else if(bytes.toString('latin1',4,8)==='ftyp')format='m4a';
+  else if(bytes.toString('hex',0,4)==='1a45dfa3')format='webm';
+  else return {error:'No pude leer ese archivo. Probá grabar una nota desde WhatsApp.'};
+  if(!(seconds>0)&&!(format==='ogg'&&shortOpus(bytes)))return {error:'No pude verificar la duración. Probá con otra nota corta.'};
+  return {bytes,format};
+}
+
 const menu='¡Hola, Mica! Podés escribirme o mandar un audio de hasta 30 segundos. Las consultas libres y audios usan OpenRouter. Evitá datos personales.\n\n'+
   Object.entries(questions).map(([k,v])=>'/'+k+' · '+v).join('\n')+
   '\n/nuevo · Reiniciar conversación\n/desvincular · Desactivar WhatsApp';
 
 export async function receive(body,c,{db,store=storage(db,c.owner),send=text=>sendText(c,text),checkGroup=()=>privateGroup(c),
-  decode=bytes=>transcribe(bytes,'ogg'),query=context=>report(db,context),now=Date.now()}={}){
+  decode=transcribe,query=context=>report(db,context),now=Date.now()}={}){
   const d=body?.data,k=d?.key,m=d?.message;
   if(body?.event!=='messages.upsert'||body.instance!==c.instance||k?.fromMe!==true||
     typeof k.id!=='string'||!k.id||k.id.length>160||!m||!c.group||k.remoteJid!==c.group)return;
@@ -132,12 +180,15 @@ export async function receive(body,c,{db,store=storage(db,c.owner),send=text=>se
   try{
     let prompt=text;
     if(voice){
-      const audio=m.base64;
-      if(!(voice.seconds>0&&voice.seconds<=30)||typeof audio!=='string'||audio.length>2666668||
-        !voice.mimetype?.startsWith('audio/ogg'))return answer('Mandá una nota de voz OGG de hasta 30 segundos y 2 MB o escribime.');
-      const bytes=Buffer.from(audio,'base64');
-      if(bytes.length>2000000||bytes.toString('ascii',0,4)!=='OggS')return answer('No pude leer el audio. Escribime la consulta.');
-      prompt=await decode(bytes);
+      const audio=await voiceInput(c,d,body).catch(()=>null);
+      if(!audio)return answer('No pude descargar el audio. Volvé a intentarlo en unos segundos.');
+      if(audio.error)return answer(audio.error);
+      try{prompt=await decode(audio.bytes,audio.format);}
+      catch(error){
+        if(error.credit)throw error;
+        return answer('Recibí el audio pero no pude transcribirlo. Probá escribirme la consulta.');
+      }
+      if(!prompt)return answer('No escuché la consulta. ¿Me la repetís?');
     }else if(text.startsWith('/')){
       const name=text.slice(1).toLowerCase();
       if(!Object.hasOwn(questions,name))return answer('Consultá /menu para ver los informes.');
