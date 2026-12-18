@@ -1,0 +1,36 @@
+.mica-panel{margin:0 0 0 auto;padding:20px;width:min(430px,100vw);height:100dvh;max-height:100dvh;max-width:100vw;box-sizing:border-box;border:none;background:#261936;color:#fff}
+.mica-panel[open]{display:flex;flex-direction:column;gap:16px}
+.mica-panel::backdrop{background:#10091daa}
+.mica-head,.mica-panel form,.mica-panel button{display:flex;align-items:center;gap:10px}
+.mica-head{font-weight:700}
+.mica-head button:first-of-type{margin-left:auto}
+.mica-head button{padding:8px}
+.mica-panel button,.mica-panel input{background:#39254e;color:white;border:1px solid #61447b;border-radius:16px;padding:12px;font:inherit}
+.mica-panel button{cursor:pointer}
+.mica-panel button:hover,.mica-panel form button:last-child,.mica-feed .mine{background:#b41356}
+.mica-panel button:disabled{opacity:.52;cursor:default}
+.mica-feed{overflow:auto;flex:1;min-height:0}
+.mica-feed h2{font:26px Georgia,serif;margin:20px 0}
+.mica-feed button{margin:8px 0;font-size:14px;text-align:left}
+.mica-feed p{padding:14px;background:#37264b;border-radius:16px;margin:16px 20px 0 0;white-space:pre-line;line-height:1.6;font-size:15px;overflow-wrap:anywhere}
+.mica-feed .mine{margin:16px 0 0 20px}
+.mica-panel small{color:#d6c6e7;font-size:12px;line-height:1.45}
+.mica-panel input{flex:1;min-width:0;font-size:16px}
+.mica-panel form{padding-bottom:env(safe-area-inset-bottom)}
+.mica-panel .mica-toggle{font-size:14px;padding:9px 12px}
+.mica-options{overflow:auto;min-height:0;flex:1}
+.mica-options h2{font:25px Georgia,serif;margin:8px 0 18px}
+.mica-options h3{font:600 13px system-ui;color:#ff99c4;margin:16px 0 6px}
+.mica-options button{width:100%;text-align:left;font:14px system-ui;margin:5px 0;padding:10px 12px}
+.mica-follow{display:flex;flex-wrap:wrap;gap:5px}
+.mica-follow button{font:12px system-ui;padding:7px}
+.mica-long summary{cursor:pointer;color:#ffacd2;font-size:14px;padding:5px}
+.mica-panel button:focus-visible,.mica-panel input:focus-visible{outline:2px solid #ffacd2;outline-offset:-2px}
+@media(max-width:480px),(max-height:600px){
+  .mica-panel{padding:12px;gap:8px}
+  .mica-panel[open]{gap:8px}
+  .mica-panel small{font-size:11px}
+  .mica-head{font-size:15px}
+  .mica-follow{flex-wrap:nowrap;overflow-x:auto;flex-shrink:0}
+  .mica-follow button{white-space:nowrap}
+}

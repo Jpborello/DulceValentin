@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {salesReport,stockReport} from '../src/lib/micaReports.mjs';
+
+const staff=[{id:1,name:'Ana'},{id:2,name:'Sol'}];
+const rows=[
+  {seller_id:1,amount:20,payment_method:'efectivo'},
+  {seller_id:2,amount:'30',payment_method:'transferencia'},
+  {seller_id:1,amount:10,payment_method:'efectivo'}
+];
+test('Informe diario suma importes y no confunde registros con tickets',()=>{
+  const text=salesReport('dia','2026-12-17',rows,staff);
+  assert.match(text,/Total vendido .*60/);
+  assert.match(text,/Registros de venta .*3/);
+  assert.throws(()=>salesReport('dia','2026-12-17',rows,[]));
+});
+test('Ranking por importe contempla empates y días sin ventas',()=>{
+  const report=r=>salesReport('lider','2026-12-17',r,staff);
+  assert.match(report(rows),/Ana.*\nSol/);
+  assert.doesNotMatch(report(rows.slice(0,2)),/Ana/);
+  assert.match(report([]),/Sin ventas/);
+});
+test('El stock excluye ocultos, cantidades desconocidas y más de tres unidades',()=>{
+  const text=stockReport([{name:'A',stock:0},{name:'B',stock:3},{name:'C',stock:4},{name:'D',stock:null},{name:'E',stock:1,is_active:false}]);
+  assert.match(text,/2 resultados\nA · agotado\nB · 3 u/);
+});
+
+import {plan,interpret} from '../src/lib/micaIntent.mjs';
+import {movementReport,balances} from '../src/lib/micaAnalytics.mjs';
+import {questions} from '../src/lib/micaReports.mjs';
+const today='2026-12-17';
+const offline=()=>{throw Error('No se esperaba un llamado a IA')};
+test('Todos los accesos rápidos funcionan sin IA',async()=>{
+  for(const [kind,q] of Object.entries(questions)) assert.equal((await interpret(q,null,today,offline)).kind,kind);
+});
+test('Repreguntas conservan fecha y local sin mandar datos al modelo',async()=>{
+  const week=plan({kind:'dia',period:'semanaAnterior'},today);
+  const local=await interpret('¿Y en Principal?',week,today,offline);
+  assert.deepEqual([local.kind,local.scope,local.from,local.to],['locales','principal','2026-12-07','2026-12-13']);
+  const day=await interpret('¿Y ayer?',local,today,offline);
+  assert.equal(day.from,'2026-12-16');
+  assert.equal(day.scope,'principal');
+});
+test('Comparación a igual altura de mes, días bisiestos y cambio de año',()=>{
+  const feb=plan({kind:'comparar'},'2024-03-31');
+  assert.equal(feb.compareTo,'2024-02-29');
+  const jan=plan({kind:'comparar'},'2026-01-04');
+  assert.equal(jan.compareFrom,'2025-12-01');
+  assert.equal(jan.compareTo,'2025-12-04');
+});
+test('Rechaza fechas imposibles, acciones y filtros no soportados',()=>{
+  for(const query of [{kind:'delete'},{kind:'stock',period:'ayer'},{kind:'dia',period:'rango',from:'2026-02-30',to:today},{kind:'top',limit:-1},{kind:'gastos',scope:'bebes'},{kind:'dia',period:'rango',from:'2020-01-01',to:today}])assert.equal(plan(query,today),null);
+});
+test('Reposición por consumo semanal y catálogo visible sin movimiento',()=>{
+  const orders=[{items:[{product:{id:'a',name:'Body'},quantity:30}]}];
+  const products=[{id:'a',stock:2,name:'Body'},{id:'b',stock:4,name:'Short'},{id:'c',stock:4,name:'Oculto',is_active:false}];
+  const run=kind=>movementReport(plan({kind},today),orders,products);
+  assert.match(run('reponer'),/sugerido 5 u/);
+  assert.match(run('quietos'),/Short/);
+  assert.doesNotMatch(run('quietos'),/Oculto|Body/);
+  assert.match(run('top'),/Body · 30 u/);
+});
+test('Comisión fijada en caja, porcentaje histórico, vales y pagos acumulados',()=>{
+  const sale={seller_id:1,amount:100,sale_date:today};
+  const result=balances(plan({kind:'comisiones'},today),[sale,{...sale,pos_commission:7}],staff,[{seller_id:1,effective_date:today,pct:10}],[{seller_id:1,amount:2}],[{seller_id:1,amount:5}]);
+  assert.match(result,/generó .*17,00 · saldo .*10,00/);
+});

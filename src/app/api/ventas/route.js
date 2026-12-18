@@ -1,3 +1,4 @@
+import { commissionOf, pctForDay } from '@/lib/sellerCommission.mjs';
 import { loadSalesPages } from '@/lib/loadSalesPages.mjs';
 import { loadSupervisorBranches } from '@/lib/loadSupervisorBranches';
 import { NextResponse } from 'next/server';
@@ -59,29 +60,8 @@ function previousRange(period, from) {
   return periodRange(period, addDays(from, period === 'week' ? -7 : -1));
 }
 
-// % vigente de un dia: el ultimo cargado con fecha <= ese dia (rates viene
-// ordenado por fecha ascendente).
-function pctForDay(rates, sellerId, day) {
-  let pct = 0;
-  for (const r of rates) {
-    if (r.seller_id === sellerId && r.effective_date <= day) pct = Number(r.pct);
-  }
-  return pct;
-}
-
 const sum = (rows) => rows.reduce((t, x) => t + Number(x.amount), 0);
 const inRange = (d, from, to) => d >= from && d <= to;
-
-function commissionOf(sales, rates, sellerId) {
-  const byDay = {};
-  let total = 0;
-  for (const x of sales) {
-    if (x.pos_commission != null) total += Number(x.pos_commission);
-    else byDay[x.sale_date] = (byDay[x.sale_date] || 0) + Number(x.amount);
-  }
-  for (const [day, amount] of Object.entries(byDay)) total += amount * pctForDay(rates, sellerId, day) / 100;
-  return total;
-}
 
 // Trae todo lo necesario hasta la fecha "to" (los volumenes son chicos).
 // Alias de cobro (tabla payment_aliases). Montos numericos o null.

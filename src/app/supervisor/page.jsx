@@ -60,7 +60,8 @@ import {
   OWNER_WHATSAPP
 } from '@/lib/ventasExport';
 
-const SUPERVISOR_EMAIL = 'belenbarbieri93@gmail.com';
+import { supervisorEmail as SUPERVISOR_EMAIL } from '@/lib/micaReports.mjs';
+import MicaAssistant from './MicaAssistant';
 
 // Tablas que, al cambiar, refrescan el panel en vivo (Supabase Realtime).
 const LIVE_TABLES = ['seller_sales', 'seller_advances', 'seller_payouts', 'cash_expenses', 'cash_counts', 'seller_commission_rates', 'payment_aliases'];
@@ -1005,6 +1006,7 @@ export default function SupervisorPage() {
             </div>
           </div>
           <div className="sv-tools">
+            {!privacyMode && <MicaAssistant />}
             <button type="button" onClick={() => setPrivacyMode(!privacyMode)} className={`sv-btn sv-icon ${privacyMode ? 'sv-btn--on' : ''}`} title={privacyMode ? 'Mostrar cifras' : 'Ocultar cifras si hay alguien mirando'}>
               {privacyMode ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
