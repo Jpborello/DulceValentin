@@ -16,7 +16,7 @@ export const questions = {
   agotados:'Productos agotados',
   remitos:'¿Qué envíos están pendientes?',
   alias:'¿Qué alias estamos usando hoy?',
-  aliasExcel:'Descargá un Excel con los alias de hoy',
+  aliasExcel:'Pasame un archivo con las transferencias de hoy',
   limites:'¿Qué alias están cerca del límite?',
   web:'Pedidos web de esta semana',
   mejor:'Mejor día de ventas del mes',

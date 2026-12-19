@@ -10,21 +10,39 @@ const limitClause='(?: (?:con )?(?:tope|limite|límite)(?: diario)?(?: de)? \\$?
 const aliasCommand=new RegExp('^(agrega|agregar|activa|activar|pausa|pausar|cambia|cambiar|modifica|modificar|reemplaza|reemplazar) (?:un |el )?alias(?: del dia| de hoy)?(?: el alias)? ('+label+')(?: (?:por|a) ('+label+'))?'+limitClause+'(?: para hoy| hoy)?$');
 const names='([a-z]+(?: [a-z]+){0,3}?)';
 const employee='(?:(?:la )?(?:vendedora|venderoa) )?'+names;
-const detail='(?: de| por)? \\$?\\s*'+amount+'(?: pesos)? (?:en concepto de |por |de |en |para )?(?:ropa|indumentaria|indurmentria|indumentría)(?: hoy)?$';
+// El concepto es libre y opcional (antes solo aceptaba "indumentaria"): si no
+// dice nada queda como vale general; si dice algo se clasifica mas abajo.
+const concept='(?:(?: en concepto de| por| de| en| para) (.+))?';
+const detail='(?: de| por)? \\$?\\s*'+amount+'(?: pesos)?'+concept+'$';
 const advance=[
   new RegExp('^'+employee+' (?:saco|retiro|pidio) (?:un )?vale'+detail),
   new RegExp('^(?:(?:carga|agrega|registra|asigna|asignale|cargale|dale) )?(?:un )?vale (?:para |a )?'+employee+detail),
   new RegExp('^(?:cargale|asignale|dale) a '+employee+' (?:un )?vale'+detail)
 ];
 const numbers={un:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9,diez:10,quince:15,veinte:20,treinta:30,cincuenta:50,cien:100};
-export const help='Para registrar cambios escribí:\n• Vale Caren 10.000 por indumentaria\n• Agregá el alias mili.x.x\n• Agregá el alias mili.x.x con tope 300.000\n• Cambiá el alias anterior.mp por nuevo.mp\n• Pausá el alias mili.x.x\nTe voy a pedir confirmación antes de guardar.';
+const categoryLabel={vale:'Vale',adelanto:'Vale · adelanto',indumentaria:'Vale · indumentaria'};
+// Clasifica lo que escribio despues del monto en una de las 4 categorias de
+// seller_advances.category. "otro" guarda el texto tal cual como motivo.
+function classifyConcept(text){
+  const clean=text?text.replace(/ hoy$/,'').trim():'';
+  if(!clean||normalize(clean)==='vale')return {category:'vale',note:null};
+  const t=normalize(clean);
+  if(/\b(ropa|indumentaria|indurmentria|indumentr[ií]a)\b/.test(t))return {category:'indumentaria',note:null};
+  if(/\badelant/.test(t))return {category:'adelanto',note:null};
+  return {category:'otro',note:clean.slice(0,200)};
+}
+export const help='Para registrar cambios escribí:\n• Vale Caren 10.000\n• Vale Caren 10.000 por indumentaria\n• Vale Caren 10.000 por una tela\n• Agregá el alias mili.x.x\n• Agregá el alias mili.x.x con tope 300.000\n• Cambiá el alias anterior.mp por nuevo.mp\n• Pausá el alias mili.x.x\nPara el vale o para pausar un alias te alcanza con responder SI o NO. Para agregar o cambiar un alias te pido un código, porque ahí se define a dónde va la plata.';
 
 export function parseAction(text){
   const raw=text.toLowerCase().trim().replace(/\s+/g,' ');
   const s=normalize(raw).replace(/^por favor,? /,'').replace(/[!]$/,'');
   const confirm=s.match(/^\/?confirmar (\d{6})$/);
   if(confirm)return {kind:'confirm',code:confirm[1]};
-  if(/^\/?cancelar$/.test(s))return {kind:'cancel'};
+  // Confirmacion simple (vale o pausar un alias): no hace falta el codigo de
+  // seis digitos, que se reserva para agregar o cambiar un alias (ahi se
+  // define a donde va la plata y conviene mas friccion).
+  if(/^(si|sí|dale|ok|listo)$/.test(s))return {kind:'yes'};
+  if(/^\/?cancelar$/.test(s)||/^no$/.test(s))return {kind:'cancel'};
   if(/^\/?confirm/.test(s))return {error:'Escribí CONFIRMAR seguido de los seis dígitos del resumen.'};
   if(/\balias\b/.test(s)&&/^(?:agreg|activ|paus|cambi|modific|reemplaz|quita|elimin|carg)/.test(s)){
     // Nunca corregir ni normalizar el destino de un cobro.
@@ -48,9 +66,10 @@ export function parseAction(text){
     if(!match)continue;
     const value=(numbers[match[2]]??Number(match[2].replaceAll('.','')))*(match[3]?1000:1);
     if(!Number.isInteger(value)||value<1||value>1e9||match[3]&&match[2].includes('.'))break;
-    return {kind:'advance',name:match[1],amount:value};
+    const {category,note}=classifyConcept(match[4]);
+    return {kind:'advance',name:match[1],amount:value,category,note};
   }
-  return {error:'Solo puedo registrar vales de indumentaria de hoy. Ejemplo: Vale Caren 10.000 por indumentaria.'};
+  return {error:'No entendí el vale de hoy. Ejemplo: Vale Caren 10.000 o Vale Caren 10.000 por adelanto.'};
 }
 
 export async function actionReply({text,voice,db,store,current,c,today,now,verify}){
@@ -74,6 +93,18 @@ export async function actionReply({text,voice,db,store,current,c,today,now,verif
     if(data!=='ok')return 'La solicitud venció o los datos cambiaron. Revisá Ventas antes de volver a pedirla.';
     return '✅ Registrado · '+p.date+'\n'+p.summary;
   }
+  // Confirmacion simple con SI: solo para vale y pausar un alias (no cambian
+  // a donde va la plata). Agregar o reemplazar sigue pidiendo el codigo.
+  if(req.kind==='yes'){
+    const p=current.pending;
+    if(!p||p.expires<=now||p.date!==today||p.owner!==c.owner)return 'No hay una solicitud vigente. Volvé a pedir el cambio.';
+    if(p.op.kind!=='advance'&&p.op.kind!=='pause')return 'Para agregar o cambiar un alias necesito el código. Escribí CONFIRMAR y los seis números que te pasé.';
+    if(!await verify())return 'No pude verificar el acceso.';
+    const {data,error}=await db.rpc('mica_apply_action',{p_revision:current.revision,p_binding:c.binding,p_owner:c.owner,p_hash:p.hash});
+    if(error)throw error;
+    if(data!=='ok')return 'La solicitud venció o los datos cambiaron. Volvé a pedir el cambio.';
+    return '✅ Registrado · '+p.date+'\n'+p.summary;
+  }
   let op,summary;
   if(req.kind==='advance'){
     const {data,error,count}=await db.from('staff').select('id,name',{count:'exact'}).eq('active',true).eq('role','vendedora');
@@ -82,7 +113,8 @@ export async function actionReply({text,voice,db,store,current,c,today,now,verif
     if(matches.length!==1)return 'Necesito identificar una sola vendedora activa. Usá el nombre completo de Equipo.';
     const seller=matches[0];
     op={...req,seller:seller.id,name:seller.name};
-    summary='Vale de indumentaria · '+seller.name+'\nDescuento del saldo: '+money(req.amount)+'. Sin movimiento de caja ni stock.';
+    const title=req.category==='otro'?'Vale · '+req.note:categoryLabel[req.category];
+    summary=title+' · '+seller.name+'\nDescuento del saldo: '+money(req.amount)+'. Sin movimiento de caja ni stock.';
   }else{
     if(voice)return 'Para evitar errores en el destino, escribí el alias con el teclado.\n'+help;
     const {data,error,count}=await db.from('payment_aliases').select('id,alias,updated_at,active,archived,daily_limit,min_amount,max_amount',{count:'exact'});
@@ -105,5 +137,10 @@ export async function actionReply({text,voice,db,store,current,c,today,now,verif
   const code=String(randomInt(100000,1000000));
   const pending={op,summary,owner:c.owner,id:randomUUID(),hash:hash(code),date:today,expires:now+180000};
   if(!await store.save(current,{pending}))return 'Llegó otra solicitud. Volvé a pedir el cambio.';
-  return 'Pendiente · '+today+'\n'+summary+'\nEscribí CONFIRMAR '+code+' en 3 minutos o CANCELAR. Solo vale el último código.';
+  // Vale y pausar: confirmacion simple. Agregar/cambiar un alias: el codigo
+  // de siempre, porque ahi se define a donde va la plata.
+  const howTo=(op.kind==='advance'||op.kind==='pause')
+    ? 'Respondé SI para confirmar o NO para cancelar (3 minutos).'
+    : 'Escribí CONFIRMAR '+code+' en 3 minutos o CANCELAR. Solo vale el último código.';
+  return 'Pendiente · '+today+'\n'+summary+'\n'+howTo;
 }
