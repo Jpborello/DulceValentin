@@ -2,14 +2,14 @@
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from "react-dom";
 import {createVoiceHold} from "@/lib/micaVoice.mjs";
-import {Sparkles,Mic,Send,X,RotateCcw,LayoutGrid,Volume2,Pause,ChevronRight,CircleHelp} from 'lucide-react';
+import {Sparkles,Mic,Send,X,RotateCcw,LayoutGrid,Volume2,Pause,ChevronRight,CircleHelp,FileDown} from 'lucide-react';
 import {adminFetch} from '@/lib/adminFetch';
 import {questions} from '@/lib/micaReports.mjs';
 import './mica.css';
 
 const sections=[
   ['Ventas','dia','comparar','mejor','ranking','lider','tickets','locales'],
-  ['Administración','comisiones','gastos','cajas','alias','limites','web','anulaciones'],
+  ['Administración','comisiones','gastos','cajas','alias','limites','aliasExcel','web','anulaciones'],
   ['Mercadería','stock','agotados','top','quietos','reponer','remitos']
 ];
 
@@ -51,12 +51,30 @@ function Welcome({choose}){
   </section>;
 }
 
-function Answer({body}){
+// Convierte el base64 que manda el servidor en un archivo y dispara la descarga.
+function downloadFile(file){
+  const binary=atob(file.dataBase64);
+  const bytes=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  const blob=new Blob([bytes],{type:file.mime||'application/octet-stream'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url;a.download=file.name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),4000);
+}
+
+function Answer({body,file}){
   const rows=body.split('\n');
-  if(rows.length<=12)return <p>{body}</p>;
-  return <div className="mica-long"><p>{rows.slice(0,9).join('\n')}</p>
-    <details><summary>Ver informe completo</summary><p>{rows.slice(9).join('\n')}</p></details>
-  </div>;
+  const long=rows.length>12
+    ? <div className="mica-long"><p>{rows.slice(0,9).join('\n')}</p>
+        <details><summary>Ver informe completo</summary><p>{rows.slice(9).join('\n')}</p></details>
+      </div>
+    : <p>{body}</p>;
+  if(!file)return long;
+  return <>
+    {long}
+    <button className="mica-file" onClick={()=>downloadFile(file)}><FileDown size={16}/>Descargar {file.name}</button>
+  </>;
 }
 
 export default function MicaAssistant(){
@@ -79,7 +97,7 @@ export default function MicaAssistant(){
     previous.current=null;
     setMenu(true);setMessages([]);setText('');setStatus('');
   }
-  const add=(body,mine=false)=>setMessages(prev=>[...prev.slice(-19),{body,mine}]);
+  const add=(body,mine=false,file=null)=>setMessages(prev=>[...prev.slice(-19),{body,mine,file}]);
   function cleanup(){
     pending.current?.abort();
     press.current=null;
@@ -116,7 +134,7 @@ export default function MicaAssistant(){
         headers:{'Content-Type':audio?input.type:'application/json'},
         body:audio?input:JSON.stringify({text:input,previous:previous.current})
       });
-      const {answer,context}=await res.json();
+      const {answer,context,file}=await res.json();
       if(controller.signal.aborted)return;
       if(audio && res.ok){
         if(!answer?.trim() || answer.length>400){
@@ -125,7 +143,7 @@ export default function MicaAssistant(){
         }
         await ask(answer.trim());
       }
-      else {if(context)previous.current=context;add(answer);}
+      else {if(context)previous.current=context;add(answer,false,file);}
     }catch{
       if(!controller.signal.aborted)add('No pude conectar. Volvé a intentar.');
     }finally{
@@ -213,7 +231,7 @@ export default function MicaAssistant(){
       </div>}
       <div className="mica-feed" ref={feed} aria-live="polite" hidden={menu}>
         {!messages.length && <p>Preguntame por ventas, equipo o mercadería. Por ejemplo, “¿Cuánto vendimos la semana pasada?”.</p>}
-        {messages.map((m,i)=>m.mine?<p key={i} className="mine">{m.body}</p>:<Answer body={m.body} key={i}/>)}
+        {messages.map((m,i)=>m.mine?<p key={i} className="mine">{m.body}</p>:<Answer body={m.body} file={m.file} key={i}/>)}
         {status && <p>{status}</p>}
       </div>
       {!menu && previous.current && !status && !['stock','agotados','alias','limites','remitos','reponer'].includes(previous.current.kind) && <div className="mica-follow">

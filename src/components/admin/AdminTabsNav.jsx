@@ -20,7 +20,8 @@ import {
   NotebookPen,
   UserCog,
   UserPlus,
-  ShieldCheck
+  ShieldCheck,
+  Wallet
 } from 'lucide-react';
 
 export default function AdminTabsNav({ activeTab, onTabChange }) {
@@ -41,6 +42,7 @@ export default function AdminTabsNav({ activeTab, onTabChange }) {
     { id: 'orders', label: 'Órdenes & Comprobantes', icon: Layers },
     { id: 'clients', label: 'Ranking de Clientes', icon: Users },
     { id: 'sellers', label: 'Vendedoras', icon: UserPlus },
+    { id: 'payroll', label: '💸 Liquidación de Vendedoras', icon: Wallet },
     ...(FEATURES.POS ? [{ id: 'staff', label: 'Personal y Comisiones', icon: UserCog }] : []),
     { id: 'raffle', label: '🎰 Sorteo en Vivo', icon: Sparkles }
   ];

@@ -14,6 +14,7 @@
 .mica-feed button{margin:8px 0;font-size:14px;text-align:left}
 .mica-feed p{padding:14px;background:#37264b;border-radius:16px;margin:16px 20px 0 0;white-space:pre-line;line-height:1.6;font-size:15px;overflow-wrap:anywhere}
 .mica-feed .mine{margin:16px 0 0 20px}
+.mica-file{margin:4px 20px 0 0!important;width:auto;background:#1f7a4d;border-color:#2ea86b;font-weight:700}
 .mica-panel small{color:#d6c6e7;font-size:12px;line-height:1.45}
 .mica-panel input{flex:1;min-width:0;font-size:16px}
 .mica-panel form{padding-bottom:env(safe-area-inset-bottom)}

@@ -98,6 +98,16 @@ export function earnedReport(p,sales,staff,rates){
     amounts.filter(s=>s.amount).sort((a,b)=>b.amount-a.amount).map(s=>s.name+' · '+money(s.amount)));
 }
 
+// Datos crudos del dia para armar el Excel de alias (sin pasar por texto).
+export async function aliasExcelRows(db,p){
+  const [rows,aliases,staff]=await Promise.all([
+    read(db,'seller_sales','amount,seller_id,sale_date,payment_method,alias_id,created_at',live('sale_date',p),'created_at'),
+    read(db,'payment_aliases','alias,holder,bank,daily_limit,active,archived'),
+    roster(db)
+  ]);
+  return {rows,aliases,staff};
+}
+
 export function aliasReport(head,rows,aliases){
   const transfers=rows.filter(r=>r.payment_method==='transferencia'&&!r.voided_at);
   const totals=grouped(transfers,'alias_id');

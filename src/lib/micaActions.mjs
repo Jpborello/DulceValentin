@@ -4,8 +4,10 @@ import {money} from './micaReports.mjs';
 const normalize=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ');
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const label='[a-z0-9][a-z0-9.-]{4,18}[a-z0-9]';
-const aliasCommand=new RegExp('^(agrega|agregar|activa|activar|pausa|pausar|cambia|cambiar|modifica|modificar|reemplaza|reemplazar) (?:un |el )?alias(?: del dia| de hoy)?(?: el alias)? ('+label+')(?: (?:por|a) ('+label+'))?(?: para hoy| hoy)?$');
 const amount='(\\d{1,3}(?:\\.\\d{3})+|\\d+|un|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|quince|veinte|treinta|cincuenta|cien)( mil)?';
+// Tope diario opcional en la misma frase (ej: "...con tope 300.000" / "...limite de 500 mil").
+const limitClause='(?: (?:con )?(?:tope|limite|límite)(?: diario)?(?: de)? \\$?'+amount+'(?: pesos)?)?';
+const aliasCommand=new RegExp('^(agrega|agregar|activa|activar|pausa|pausar|cambia|cambiar|modifica|modificar|reemplaza|reemplazar) (?:un |el )?alias(?: del dia| de hoy)?(?: el alias)? ('+label+')(?: (?:por|a) ('+label+'))?'+limitClause+'(?: para hoy| hoy)?$');
 const names='([a-z]+(?: [a-z]+){0,3}?)';
 const employee='(?:(?:la )?(?:vendedora|venderoa) )?'+names;
 const detail='(?: de| por)? \\$?\\s*'+amount+'(?: pesos)? (?:en concepto de |por |de |en |para )?(?:ropa|indumentaria|indurmentria|indumentría)(?: hoy)?$';
@@ -15,7 +17,7 @@ const advance=[
   new RegExp('^(?:cargale|asignale|dale) a '+employee+' (?:un )?vale'+detail)
 ];
 const numbers={un:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9,diez:10,quince:15,veinte:20,treinta:30,cincuenta:50,cien:100};
-export const help='Para registrar cambios escribí:\n• Vale Caren 10.000 por indumentaria\n• Agregá el alias mili.x.x\n• Cambiá el alias anterior.mp por nuevo.mp\n• Pausá el alias mili.x.x\nTe voy a pedir confirmación antes de guardar.';
+export const help='Para registrar cambios escribí:\n• Vale Caren 10.000 por indumentaria\n• Agregá el alias mili.x.x\n• Agregá el alias mili.x.x con tope 300.000\n• Cambiá el alias anterior.mp por nuevo.mp\n• Pausá el alias mili.x.x\nTe voy a pedir confirmación antes de guardar.';
 
 export function parseAction(text){
   const raw=text.toLowerCase().trim().replace(/\s+/g,' ');
@@ -31,7 +33,14 @@ export function parseAction(text){
     if(!a||!tokens.includes(a[2])||(a[3]&&!tokens.includes(a[3])))return {error:help};
     const kind=/^paus/.test(a[1])?'pause':/^(?:agreg|activ)/.test(a[1])?'add':'replace';
     if((kind==='replace')!==!!a[3]||a[2]===a[3])return {error:help};
-    return kind==='add'?{kind,alias:a[2]}:{kind,old:a[2],alias:a[3]};
+    let dailyLimit=null;
+    if(a[4]){
+      if(kind==='pause')return {error:help}; // pausar no toca el tope
+      const n=(numbers[a[4]]??Number(a[4].replaceAll('.','')))*(a[5]?1000:1);
+      if(!Number.isInteger(n)||n<1||n>1e9||(a[5]&&a[4].includes('.')))return {error:help};
+      dailyLimit=n;
+    }
+    return kind==='add'?{kind,alias:a[2],dailyLimit}:{kind,old:a[2],alias:a[3],dailyLimit};
   }
   if(!/\bvale\b/.test(s))return null;
   for(const pattern of advance){
@@ -87,7 +96,9 @@ export async function actionReply({text,voice,db,store,current,c,today,now,verif
     const actions=[];
     if(req.old)actions.push('Pausar '+req.old+' conservando sus cobros.');
     if(req.alias)actions.push((a?'Activar hoy ':'Agregar hoy ')+req.alias+
-      (a?' conservando sus reglas.':' sin límites configurados.')+
+      (req.dailyLimit
+        ? ' con tope diario de '+money(req.dailyLimit)+(a?' (reemplaza el tope anterior).':'.')
+        : (a?' conservando sus reglas.':' sin límites configurados.'))+
       '\nVerificá el destino antes de confirmar. El sistema no valida el titular bancario.');
     summary=actions.join('\n');
   }

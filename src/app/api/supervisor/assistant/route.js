@@ -3,6 +3,7 @@ import { supervisorEmail } from '@/lib/micaReports.mjs';
 
 import { interpret } from '@/lib/micaIntent.mjs';
 import { report } from '@/lib/micaAnalytics.mjs';
+import { buildAliasExcelFile } from '@/lib/micaExcel.mjs';
 
 const reply=(answer,status=200)=>Response.json({answer},{status,headers:{'Cache-Control':'private, no-store'}});
 const calls=[];
@@ -56,6 +57,10 @@ export async function POST(req) {
     const context=await interpret(text.trim(),previous,today,router);
     if(!context)return reply('No pude identificar ese informe. Elegí una opción del menú o consultá un período de hasta un año. El stock disponible y los remitos se consultan al momento.');
     stage='report';
+    if(context.kind==='aliasExcel'){
+      const file=await buildAliasExcelFile(db,context);
+      return Response.json({answer:'📊 Generé el Excel con los alias de hoy. Tocá para descargarlo.',context,file},{headers:{'Cache-Control':'private, no-store'}});
+    }
     const answer=await report(db,context);
     return Response.json({answer,context},{headers:{'Cache-Control':'private, no-store'}});
   } catch (error) {

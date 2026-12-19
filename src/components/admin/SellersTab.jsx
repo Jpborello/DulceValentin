@@ -1,8 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { UserPlus, Loader2, ExternalLink, Pencil, Check, X } from 'lucide-react';
+import { UserPlus, Loader2, ExternalLink, Pencil, Check, X, Phone } from 'lucide-react';
 import { adminFetch } from '@/lib/adminFetch';
+
+// Formato lindo para mostrar (no se guarda asi, se guarda solo los digitos).
+function formatPhone(digits) {
+  if (!digits) return '';
+  const d = digits.replace(/\D/g, '');
+  if (d.length <= 4) return d;
+  return `${d.slice(0, -4)} ${d.slice(-4)}`;
+}
 
 async function call(method, body, query = '') {
   const res = await adminFetch(`/api/ventas${query}`, {
@@ -24,6 +32,7 @@ export default function SellersTab() {
   const [name, setName] = useState('');
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null); // { id, name }
+  const [editingPhone, setEditingPhone] = useState(null); // { id, phone }
   const [busyId, setBusyId] = useState(null);
 
   const load = useCallback(async () => {
@@ -66,6 +75,19 @@ export default function SellersTab() {
     setBusyId(null);
   };
 
+  const savePhone = async () => {
+    if (!editingPhone) return;
+    setBusyId(editingPhone.id);
+    try {
+      await call('POST', { action: 'setSellerPhone', sellerId: editingPhone.id, phone: editingPhone.phone });
+      setEditingPhone(null);
+      await load();
+    } catch (err) {
+      window.alert(err.message);
+    }
+    setBusyId(null);
+  };
+
   const toggle = async (s) => {
     if (s.active && !window.confirm(`¿Dar de baja a ${s.name}? Su historial de ventas y vales se conserva.`)) return;
     setBusyId(s.id);
@@ -89,6 +111,7 @@ export default function SellersTab() {
           </h2>
           <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginTop: '2px' }}>
             Las vendedoras activas aparecen en <strong>Ventas</strong>, donde se cargan sus ventas, el % de comisión y los vales.
+            El teléfono se usa para enviarle por WhatsApp su liquidación semanal desde <strong>Liquidación de Vendedoras</strong>.
           </p>
         </div>
         <a href="/ventas" target="_blank" rel="noopener noreferrer" className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', textDecoration: 'none' }}>
@@ -109,8 +132,8 @@ export default function SellersTab() {
       ) : (
         <>
           <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: '8px' }}>{active} activa{active === 1 ? '' : 's'} de {sellers.length}</p>
-          <table className="admin-table" style={{ maxWidth: '640px' }}>
-            <thead><tr><th>Nombre</th><th>Alta</th><th>Estado</th><th></th></tr></thead>
+          <table className="admin-table" style={{ maxWidth: '760px' }}>
+            <thead><tr><th>Nombre</th><th>Teléfono</th><th>Alta</th><th>Estado</th><th></th></tr></thead>
             <tbody>
               {sellers.map((s) => (
                 <tr key={s.id} style={{ opacity: s.active ? 1 : 0.55 }}>
@@ -126,6 +149,29 @@ export default function SellersTab() {
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                         {s.name}
                         <button type="button" onClick={() => setEditing({ id: s.id, name: s.name })} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }} aria-label={`Cambiar el nombre de ${s.name}`}><Pencil size={13} /></button>
+                      </span>
+                    )}
+                  </td>
+                  <td>
+                    {editingPhone?.id === s.id ? (
+                      <div style={{ display: 'flex', gap: '4px' }}>
+                        <input
+                          value={editingPhone.phone}
+                          onChange={(e) => setEditingPhone({ ...editingPhone, phone: e.target.value.replace(/[^\d\s]/g, '') })}
+                          className="form-input"
+                          style={{ padding: '4px 6px', width: '130px' }}
+                          autoFocus
+                          placeholder="ej: 3412648035"
+                          inputMode="numeric"
+                          onKeyDown={(e) => { if (e.key === 'Enter') savePhone(); if (e.key === 'Escape') setEditingPhone(null); }}
+                        />
+                        <button type="button" onClick={savePhone} disabled={busyId === s.id} className="btn-primary" style={{ padding: '4px 8px' }} aria-label="Guardar teléfono"><Check size={14} /></button>
+                        <button type="button" onClick={() => setEditingPhone(null)} className="btn-secondary" style={{ padding: '4px 8px' }} aria-label="Cancelar"><X size={14} /></button>
+                      </div>
+                    ) : (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', color: s.phone ? 'var(--text-main)' : 'var(--text-muted)' }}>
+                        {s.phone ? formatPhone(s.phone) : 'Sin cargar'}
+                        <button type="button" onClick={() => setEditingPhone({ id: s.id, phone: s.phone || '' })} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }} aria-label={`Cambiar el teléfono de ${s.name}`}><Phone size={13} /></button>
                       </span>
                     )}
                   </td>

@@ -25,6 +25,7 @@ import BannersTab from '@/components/admin/BannersTab';
 import SuppliersTab from '@/components/admin/SuppliersTab';
 import StaffTab from '@/components/admin/StaffTab';
 import SellersTab from '@/components/admin/SellersTab';
+import PayrollTab from '@/components/admin/PayrollTab';
 import PosTab from '@/components/admin/PosTab';
 import BackupsTab from '@/components/admin/BackupsTab';
 import { FEATURES } from '@/lib/features';
@@ -1064,6 +1065,10 @@ export default function AdminPage() {
 
       {activeTab === 'sellers' && (
         <SellersTab />
+      )}
+
+      {activeTab === 'payroll' && (
+        <PayrollTab />
       )}
 
       {activeTab === 'banners' && (

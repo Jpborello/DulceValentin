@@ -294,7 +294,7 @@ export async function GET(req) {
   if (searchParams.get('list') === 'sellers') {
     const { data, error } = await db
       .from('staff')
-      .select('id, name, active, created_at')
+      .select('id, name, phone, active, created_at')
       .eq('role', 'vendedora')
       .order('active', { ascending: false })
       .order('name');
@@ -702,6 +702,16 @@ export async function POST(req) {
       return NextResponse.json({ success: true });
     }
 
+    // Telefono de WhatsApp de la vendedora, para enviarle su liquidacion semanal.
+    case 'setSellerPhone': {
+      if (!(await assertSeller(body.sellerId))) return fail(404, 'Vendedora no encontrada.');
+      const digits = String(body.phone || '').replace(/\D/g, '');
+      if (digits && (digits.length < 8 || digits.length > 15)) return fail(400, 'Poné un teléfono válido, con característica (ej: 3412648035).');
+      const { error } = await db.from('staff').update({ phone: digits || null }).eq('id', body.sellerId);
+      if (error) return fail(500, 'No se pudo guardar.');
+      return NextResponse.json({ success: true, phone: digits || null });
+    }
+
     // Alias de cobro: alta / edición / pausa / archivo / orden
     case 'saveAlias': {
       const alias = String(body.alias || '').trim().toLowerCase().slice(0, 80);
@@ -927,7 +937,9 @@ export async function POST(req) {
         }
       } else if (body.action === 'addAdvance') {
         table = 'seller_advances';
-        row = { advance_date: date, payment_method: body.method };
+        const allowedCategories = ['vale', 'adelanto', 'indumentaria', 'otro'];
+        const category = allowedCategories.includes(body.category) ? body.category : 'vale';
+        row = { advance_date: date, payment_method: body.method, category };
       } else {
         table = 'seller_payouts';
         row = {
