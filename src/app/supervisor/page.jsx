@@ -61,7 +61,7 @@ import {
 } from '@/lib/ventasExport';
 
 import { supervisorEmail as SUPERVISOR_EMAIL } from '@/lib/micaReports.mjs';
-import MicaAssistant from './MicaAssistant';
+import MicaAssistant, {downloadFile} from './MicaAssistant';
 
 // Tablas que, al cambiar, refrescan el panel en vivo (Supabase Realtime).
 const LIVE_TABLES = ['seller_sales', 'seller_advances', 'seller_payouts', 'cash_expenses', 'cash_counts', 'seller_commission_rates', 'payment_aliases'];
@@ -336,6 +336,16 @@ export default function SupervisorPage() {
   const operational=operationTabs.includes(activeTab); // 'metrics' | 'transfers' | 'sellers' | 'history'
   const [privacyMode, setPrivacyMode] = useState(false); // Ocultar números si alguien mira
   const [exportingExcel, setExportingExcel] = useState(false);
+  const [exportingAliases,setExportingAliases]=useState(false);
+  async function exportAliases(){
+    setExportingAliases(true);
+    try{
+      const {file,answer}=await api('/api/supervisor/assistant',{method:'POST',body:JSON.stringify({text:'Excel de alias de hoy'})});
+      if(!file)throw Error(answer||'No se pudo preparar el archivo.');
+      downloadFile(file);
+    }catch(err){window.alert(err.message);}
+    finally{setExportingAliases(false);}
+  }
   const [copiedAlias, setCopiedAlias] = useState('');
   const [showAliasManager, setShowAliasManager] = useState(false); // false | 'edit' | 'new'
   const [searchQuery, setSearchQuery] = useState('');
@@ -1201,6 +1211,7 @@ export default function SupervisorPage() {
                 <p className="sv-muted sv-small">Lo recibido el {fmtDate(date)}. Al cobrar, el mostrador sugiere el primero de la lista que acepta el monto.</p>
               </div>
               <div className="sv-tools">
+                {!privacyMode && <button type="button" className="sv-btn" onClick={exportAliases} disabled={exportingAliases}><Download size={15} /> {exportingAliases?'Preparando Excel…':'Descargar alias de hoy'}</button>}
                 <button type="button" className="sv-btn sv-btn--mag" onClick={() => setShowAliasManager('new')}><Plus size={15} /> Agregar alias</button>
                 <button type="button" className="sv-btn" onClick={() => setShowAliasManager('edit')}>Editar · pausar · ordenar</button>
               </div>

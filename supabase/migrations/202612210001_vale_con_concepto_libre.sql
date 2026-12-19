@@ -34,7 +34,8 @@ begin
     v_category := op->>'category';
     if not found
       or not coalesce((op->>'amount')::integer between 1 and 1000000000, false)
-      or v_category is distinct from any (array['vale', 'adelanto', 'indumentaria', 'otro'])
+      or v_category is null or v_category not in ('vale', 'adelanto', 'indumentaria', 'otro')
+      or (v_category <> 'indumentaria' and op->'cash' is distinct from 'true'::jsonb)
       or (v_category = 'otro' and coalesce(trim(op->>'note'), '') = '') then return 'changed'; end if;
     v_note := coalesce(nullif(trim(op->>'note'), ''), initcap(v_category)) || ' · WhatsApp de Mica';
     insert into public.seller_advances(client_ref, seller_id, advance_date, amount, note, created_by, payment_method, category)
@@ -43,7 +44,7 @@ begin
       returning id::text into result;
   elsif op->>'kind' in ('add', 'replace', 'pause') then
     lock table public.payment_aliases in share row exclusive mode;
-    if op ? 'dailyLimit' and op->'dailyLimit' is not null then
+    if op->>'dailyLimit' is not null then
       if not coalesce((op->>'dailyLimit')::numeric between 1 and 1000000000, false) then return 'changed'; end if;
       limit_val := (op->>'dailyLimit')::numeric;
     else

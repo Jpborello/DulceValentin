@@ -148,7 +148,7 @@ test('Verifica duración de Opus sin segundos y evita enviar archivos desconocid
 
 import {parseAction} from '../src/lib/micaActions.mjs';
 test('Los comandos nunca infieren efectivo, alias parciales ni importes ambiguos',()=>{
-  assert.deepEqual(parseAction('Venderoa Caren sacó un vale por 10 mil pesos en concepto de indurmentria'),{kind:'advance',name:'caren',amount:10000});
+  assert.deepEqual(parseAction('Venderoa Caren sacó un vale por 10 mil pesos en concepto de indurmentria'),{kind:'advance',name:'caren',amount:10000,category:'indumentaria',note:null});
   assert.equal(parseAction('Vale Caren 10.000 por indumentaria').amount,10000);
   assert.equal(parseAction('Agregá un alias del día mili.x.x').alias,'mili.x.x');
   assert.equal(parseAction('Cambiá el alias anterior.mp por nuevo.mp').kind,'replace');
@@ -169,11 +169,11 @@ test('Migraciones y confirmaciones reales en Postgres aislado',async()=>{
       create table staff(id uuid primary key,auth_user_id uuid,name text,active boolean,role text);
       insert into staff values(gen_random_uuid(),'${owner}','Mica',true,'admin'),('${seller}',null,'Caren',true,'vendedora');
       create table seller_advances(id serial primary key,client_ref uuid unique,seller_id uuid,advance_date date,amount numeric,note text,created_by uuid,payment_method text check(payment_method in ('efectivo','transferencia')));
-      create table payment_aliases(id uuid primary key default gen_random_uuid(),alias text,active boolean,archived boolean,created_at timestamptz,updated_at timestamptz,sort int);
+      create table payment_aliases(id uuid primary key default gen_random_uuid(),alias text,active boolean,archived boolean,created_at timestamptz,updated_at timestamptz,sort int,daily_limit numeric);
       grant all on staff,seller_advances,payment_aliases to service_role;
       grant usage on all sequences in schema public to service_role;
     `);
-    for(const file of ['202612190001_mica_whatsapp','202612190002_mica_actions'])
+    for(const file of ['202612190001_mica_whatsapp','202612190002_mica_actions','202612200001_telefono_motivo_vale_y_tope_alias','202612210001_vale_con_concepto_libre'])
       await pg.exec(readFileSync('supabase/migrations/'+file+'.sql','utf8'));
     const sql='select public.mica_apply_action($1,$2,$3,$4) as result';
     for(const role of ['anon','authenticated']){
@@ -210,7 +210,10 @@ test('Migraciones y confirmaciones reales en Postgres aislado',async()=>{
       assert.equal(f.sent.length,before+1);
       return f.sent.at(-1);
     };
-    const prepare=async text=>(await ask(text)).match(/CONFIRMAR [0-9]{6}/)?.[0];
+    const prepare=async text=>{
+      const reply=await ask(text);
+      return reply.includes('Respondé SI')?'SI':reply.match(/CONFIRMAR [0-9]{6}/)?.[0];
+    };
     const advance='Vale Caren 10.000 por indumentaria';
     const cancel=await prepare(advance);assert.ok(cancel);
     await ask('cancelar');
@@ -237,5 +240,36 @@ test('Migraciones y confirmaciones reales en Postgres aislado',async()=>{
     assert.match(await ask(await prepare(change)),/Registrado/);
     assert.deepEqual((await pg.query('select alias,active from payment_aliases order by sort')).rows,[{alias:'mili.x.x',active:false},{alias:'nuevo.mp',active:true}]);
     assert.equal((await pg.query('select * from mica_action_log')).rows.length,3);
+    await pg.exec("update mica_whatsapp set recent='{}'");
+    for(const [concept,category] of [['','vale'],[' por adelanto','adelanto'],[' por una tela','otro']]){
+      assert.match(await ask('Vale Caren 1000'+concept),/efectivo de caja/);
+      assert.match(await ask('SI'),/Registrado/);
+      const row=(await pg.query('select * from seller_advances order by id desc limit 1')).rows[0];
+      assert.equal(row.category,category);
+      assert.equal(row.payment_method,'efectivo');
+      if(category==='otro')assert.match(row.note,/una tela/);
+    }
   }finally{await pg.close();}
+});
+
+import {aliasWorkbook} from '../src/lib/micaExcel.mjs';
+test('Excel por WhatsApp agrupa ventas compartidas y excluye anuladas, otros días, efectivo y alias sin uso',async()=>{
+  const f=fixture();
+  f.body.data.message.conversation='/excel';
+  let doc;
+  f.opts.sendFile=async file=>{doc=file};
+  f.opts.buildFile=async p=>{
+    const r={sale_date:p.to,payment_method:'transferencia',alias_id:'a',amount:200,note:'[op:123]',created_at:new Date().toISOString()};
+    return aliasWorkbook({staff:[],aliases:[{id:'a',alias:'test.mp'},{id:'b',alias:'otro.mp'}],
+      rows:[r,{...r,amount:300},{...r,voided_at:'x'},{...r,sale_date:'2020-01-01'},{...r,payment_method:'efectivo'}]},p.to);
+  };
+  await f.run();
+  assert.deepEqual(f.sent,[]);
+  const wb=new (await import('exceljs/lib/exceljs.bare.js')).default.Workbook();
+  await wb.xlsx.load(Buffer.from(doc.dataBase64,'base64'));
+  const [summary,detail]=wb.worksheets;
+  assert.equal(summary.rowCount,3);
+  assert.equal(summary.getCell('E2').value,500);
+  assert.equal(summary.getCell('F2').value,1);
+  assert.equal(detail.rowCount,2);
 });

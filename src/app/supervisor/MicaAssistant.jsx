@@ -52,7 +52,7 @@ function Welcome({choose}){
 }
 
 // Convierte el base64 que manda el servidor en un archivo y dispara la descarga.
-function downloadFile(file){
+export function downloadFile(file){
   const binary=atob(file.dataBase64);
   const bytes=new Uint8Array(binary.length);
   for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);

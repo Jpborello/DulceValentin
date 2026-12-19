@@ -1,5 +1,6 @@
 import {createHash,randomUUID,timingSafeEqual} from 'node:crypto';
 import {questions} from './micaReports.mjs';
+import {buildAliasExcelFile} from './micaExcel.mjs';
 import {actionReply,help} from './micaActions.mjs';
 const digest=value=>createHash('sha256').update(value).digest('hex');
 
@@ -51,6 +52,16 @@ export async function groupStatus(c){
 
 export async function privateGroup(c){
   return await groupStatus(c)==='private';
+}
+
+async function sendDocument(c,file){
+  const res=await fetch(c.url+'/message/sendMedia/'+c.instance,{
+    method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
+    headers:{apikey:c.key,'Content-Type':'application/json'},
+    body:JSON.stringify({number:c.group,mediatype:'document',mimetype:file.mime,
+      media:file.dataBase64,fileName:file.name,caption:prefix+'\nAlias de hoy'})
+  });
+  if(!res.ok||!(await res.json()).key?.id)throw Error('Entrega sin confirmar');
 }
 
 export async function sendText(c,text){
@@ -137,6 +148,7 @@ const menu='¡Hola, Mica! Podés escribirme o mandar un audio de hasta 30 segund
   '\n/nuevo · Reiniciar conversación\n/desvincular · Desactivar WhatsApp\n\n'+help;
 
 export async function receive(body,c,{db,store=storage(db,c.owner),send=text=>sendText(c,text),checkGroup=()=>privateGroup(c),
+  buildFile=p=>buildAliasExcelFile(db,p),sendFile=file=>sendDocument(c,file),
   decode=transcribe,query=context=>report(db,context),now=Date.now()}={}){
   const d=body?.data,k=d?.key,m=d?.message;
   if(body?.event!=='messages.upsert'||body.instance!==c.instance||k?.fromMe!==true||
@@ -191,7 +203,8 @@ export async function receive(body,c,{db,store=storage(db,c.owner),send=text=>se
       }
       if(!prompt)return answer('No escuché la consulta. ¿Me la repetís?');
     }else if(text.startsWith('/')&&!/^\/(?:confirmar|cancelar)\b/i.test(text)){
-      const name=text.slice(1).toLowerCase();
+      const cmd=text.slice(1).toLowerCase();
+      const name=['excel','aliasexcel'].includes(cmd)?'aliasExcel':cmd;
       if(!Object.hasOwn(questions,name))return answer('Consultá /menu para ver los informes.');
       prompt=questions[name];
     }
@@ -208,6 +221,15 @@ export async function receive(body,c,{db,store=storage(db,c.owner),send=text=>se
     const context=await interpret(prompt,previous,today,(path,payload)=>
       router(path,{...payload,model:'deepseek/deepseek-v3.2',reasoning:{enabled:false}}));
     if(!context)return answer('No identifiqué el informe. Consultá /menu.');
+    if(context.kind==='aliasExcel'){
+      try{
+        const file=await buildFile(context);
+        const latest=await store.read();
+        if(!latest.enabled||latest.binding!==c.binding||!await store.allowed()||!await checkGroup())return;
+        await sendFile(file);
+      }catch{return answer('No pude confirmar la entrega del Excel. Podés descargarlo en Supervisión → Alias de cobro.');}
+      return;
+    }
     result=await query(context);
     await store.save(current,{context});
   }catch{

@@ -63,8 +63,10 @@ export async function interpret(text,previous,today,router){
   // Alcanza con pedir "un archivo"/"excel"/"planilla": hoy es el unico
   // informe que se entrega como archivo, asi que no hace falta mencionar
   // "alias" ni "transferencias" para que lo entienda.
-  if(/\b(excel|archivo|planilla)\b/.test(normalized))
+  if(/\b(excel|archivo|planilla)\b/.test(normalized)||/\b(descarg\w*|bajame)\b.*\balias\b/.test(normalized)){
+    if(/\b(ayer|semana|mes|comisiones?|stock|ventas|vendedoras?|anterior|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|\d+)\b/.test(normalized))return null;
     return plan({kind:'aliasExcel'},today);
+  }
   const location=normalized.match(/^(?:en )?(?:el |la )?(?:local )?(principal|beb[eé]s)$/);
   if(prior && location){
     const scope=location[1]==='principal'?'principal':'bebes';

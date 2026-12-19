@@ -112,9 +112,10 @@ export async function actionReply({text,voice,db,store,current,c,today,now,verif
     const matches=data.filter(x=>normalize(x.name)===req.name||normalize(x.name).startsWith(req.name+' '));
     if(matches.length!==1)return 'Necesito identificar una sola vendedora activa. Usá el nombre completo de Equipo.';
     const seller=matches[0];
-    op={...req,seller:seller.id,name:seller.name};
+    op={...req,seller:seller.id,name:seller.name,cash:req.category!=='indumentaria'};
     const title=req.category==='otro'?'Vale · '+req.note:categoryLabel[req.category];
-    summary=title+' · '+seller.name+'\nDescuento del saldo: '+money(req.amount)+'. Sin movimiento de caja ni stock.';
+    summary=title+' · '+seller.name+'\nDescuento del saldo: '+money(req.amount)+
+      (op.cash?'. También salen '+money(req.amount)+' en efectivo de caja. Sin movimiento de stock.':'. Sin movimiento de caja ni stock.');
   }else{
     if(voice)return 'Para evitar errores en el destino, escribí el alias con el teclado.\n'+help;
     const {data,error,count}=await db.from('payment_aliases').select('id,alias,updated_at,active,archived,daily_limit,min_amount,max_amount',{count:'exact'});
