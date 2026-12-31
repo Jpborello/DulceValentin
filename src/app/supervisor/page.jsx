@@ -1,5 +1,7 @@
 'use client';
 
+import { notFound } from 'next/navigation';
+import { micaEnabled } from '@/lib/micaPause.mjs';
 import Operations, { Navigation, operationTabs } from './Operations';
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import {
@@ -319,6 +321,7 @@ function SupervisorLogin({ onLoginSuccess }) {
 
 // ---------------------------------------------------------------- Dashboard Principal
 export default function SupervisorPage() {
+  if (!micaEnabled) notFound();
   const [checking, setChecking] = useState(true);
   const [authed, setAuthed] = useState(false);
   const [period, setPeriod] = useState('day');

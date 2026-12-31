@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { micaEnabled } from '@/lib/micaPause.mjs';
 import { supervisorEmail } from '@/lib/micaReports.mjs';
 
 import { interpret } from '@/lib/micaIntent.mjs';
@@ -22,6 +23,7 @@ async function router(path,body) {
 }
 
 export async function POST(req) {
+  if(!micaEnabled) return new Response(null,{status:404});
   const token=req.headers.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];
   if(!token) return reply('Iniciá sesión.',401);
   let stage='config';

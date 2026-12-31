@@ -1,10 +1,12 @@
 import {config,receive} from '@/lib/micaWhatsapp.mjs';
 import {micaDb} from '@/lib/micaServer.mjs';
+import {micaEnabled} from '@/lib/micaPause.mjs';
 
 export const runtime='nodejs';
 export const maxDuration=60;
 
 export async function POST(req){
+  if(!micaEnabled)return new Response(null,{status:200});
   const c=config(req.headers.get('x-mica-secret'));
   if(!c)return new Response(null,{status:403});
   const limit=3000000;
