@@ -1,3 +1,4 @@
+import {expansionEnabled} from './expansion.mjs';
 import { summarizeBranches } from './supervisorBranches.mjs';
 
 async function pages(query, key='id') {
@@ -35,12 +36,14 @@ export async function loadSupervisorBranches(db,from,to) {
     pages(()=>db.from('staff').select('id,name')),
     pages(()=>db.from('pos_shifts').select(shiftFields).eq('status','open')),
     pages(()=>db.from('pos_shifts').select(shiftFields).eq('status','closed').gte('closed_at',start).lt('closed_at',end).order('closed_at',{ascending:false})),
-    legacy ? [] : pages(()=>db.from('branch_transfers').select('id,number,origin,destination,state,reason,created_at,lines:branch_transfer_lines(qty,received)')
+    legacy || !expansionEnabled ? [] : pages(()=>db.from('branch_transfers').select('id,number,origin,destination,state,reason,created_at,lines:branch_transfer_lines(qty,received)')
       .in('state',['requested','reserved','sent','partial']).order('created_at',{ascending:false}))
   ]);
   if(legacy) for(const order of orders) {
     order.units=Array.isArray(order.items)?order.items.reduce((n,line)=>
       n+(/^[0-9]{1,9}$/.test(line?.quantity)?Number(line.quantity):0),0):0;
   }
-  return {...summarizeBranches({stores,orders,pending,staff,open,closed,transfers}),legacy};
+  const summary=summarizeBranches({stores,orders,pending,staff,open,closed,transfers});
+  if(!expansionEnabled) summary.branches=summary.branches.filter(b=>b.id==='principal');
+  return {...summary,legacy};
 }

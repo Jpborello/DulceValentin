@@ -51,7 +51,7 @@
 .dv-alert-row svg:last-child{margin-left:auto}
 @media(max-width:1050px){
  .sv .dv-shell{display:block;padding-bottom:calc(86px + env(safe-area-inset-bottom))}
- .dv-rail{max-height:none;position:fixed;inset:auto 0 0;z-index:80;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--sv-card);border-top:1px solid var(--sv-line);box-shadow:0 -4px 20px #30192a0a;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+ .dv-rail{max-height:none;position:fixed;inset:auto 0 0;z-index:80;display:grid;grid-template-columns:repeat(var(--nav-count,5),minmax(0,1fr));background:var(--sv-card);border-top:1px solid var(--sv-line);box-shadow:0 -4px 20px #30192a0a;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
  .dv-primary{display:contents}
  .dv-extra{display:none}
  .dv-rail button,.dv-rail .dv-more{display:flex;flex-direction:column;justify-content:center;gap:4px;padding:6px 0;font-size:.74rem;min-height:52px}

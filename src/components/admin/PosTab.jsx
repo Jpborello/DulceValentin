@@ -1,5 +1,6 @@
 'use client';
 
+import {expansionEnabled} from '@/lib/expansion.mjs';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Barcode,
@@ -1059,10 +1060,10 @@ export default function PosTab({ products = [], orders = [], onRefresh }) {
             <Barcode size={16} /> Códigos de Barra & Etiquetas
           </button>
 
-          <button type="button" onClick={()=>setSubTab('puestos')} aria-pressed={subTab==='puestos'}
+          {expansionEnabled && <button type="button" onClick={()=>setSubTab('puestos')} aria-pressed={subTab==='puestos'}
             className={subTab==='puestos'?'btn-primary':'btn-secondary'} style={{padding:'8px 14px',fontSize:'0.88rem'}}>
             Puestos de trabajo
-          </button>
+          </button>}
           <button
             onClick={() => setSubTab('cajeros')}
             style={{
@@ -2090,13 +2091,13 @@ export default function PosTab({ products = [], orders = [], onRefresh }) {
       {/* ========================================================= */}
       {/* SUB-PESTAÑA 3: CAJERAS & TURNOS                          */}
       {/* ========================================================= */}
-      {subTab === 'cajeros' && (
+      {expansionEnabled && subTab === 'cajeros' && (
         <BranchTeam />
       )}
-      {subTab === 'cajeros' && (
+      {expansionEnabled && subTab === 'cajeros' && (
         <BranchLicenses sections={sections} onChanged={fetchPosAdminData} />
       )}
-      {subTab === 'puestos' && (
+      {expansionEnabled && subTab === 'puestos' && (
         <SectionsConfig
           key={sections.map((s) => s.id).join(',')}
           sections={sections}

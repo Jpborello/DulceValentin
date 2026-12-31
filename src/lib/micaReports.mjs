@@ -1,3 +1,4 @@
+import {expansionEnabled} from './expansion.mjs';
 export const supervisorEmail = 'belenbarbieri93@gmail.com';
 export const questions = {
   dia: 'Dame el informe de hoy',
@@ -8,13 +9,13 @@ export const questions = {
   comisiones:'Comisiones y saldos de este mes',
   gastos:'Gastos de este mes por categoría',
   cajas:'¿Hay diferencias de caja hoy?',
-  locales:'Ventas por local y piso hoy',
+  locales:expansionEnabled?'Ventas por local y piso hoy':'Cobros de caja por medio de pago hoy',
   tickets:'Ticket promedio de hoy',
   top:'Los 10 productos más vendidos del mes',
   quietos:'Sin ventas en caja en los últimos 30 días',
   reponer:'¿Qué conviene reponer esta semana?',
   agotados:'Productos agotados',
-  remitos:'¿Qué envíos están pendientes?',
+  ...(expansionEnabled?{remitos:'¿Qué envíos están pendientes?'}:{}),
   alias:'¿Qué alias estamos usando hoy?',
   aliasExcel:'Pasame un archivo con las transferencias de hoy',
   limites:'¿Qué alias están cerca del límite?',

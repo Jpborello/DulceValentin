@@ -1067,7 +1067,7 @@ export default function SupervisorPage() {
           <i className={live ? 'sv-pulse' : 'sv-pulse sv-pulse--off'} />
           {loading?'Actualizando…':lastUpdate?'Actualizado '+lastUpdate.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}):'Sin actualizar'}
           {operational && ' · Consulta cada 30 s'}
-          {!operational && ' · Libro general de todos los locales'}
+          {!operational && ' · Libro general'}
         </div>
         {operational && <Operations snapshot={data?.date===date && data?.period===period ? data?.supervisorData?.operations : null}
           tab={activeTab} go={navigate} selected={selectedBranch} onSelect={setSelectedBranch} money={money}

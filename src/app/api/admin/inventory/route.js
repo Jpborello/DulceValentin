@@ -1,3 +1,4 @@
+import {expansionGuard} from '@/lib/expansion.mjs';
 import { NextResponse } from 'next/server';
 import { isDeepStrictEqual } from 'node:util';
 import { requireAdmin } from '@/lib/adminAuth';
@@ -30,6 +31,8 @@ async function readInventory(id) {
 }
 
 export async function GET(req) {
+  const blocked=expansionGuard();
+  if(blocked) return blocked;
   if (!db) return deny(503,'Servicio no disponible.');
   const denied = await requireAdmin(req,db,{ strict:true });
   if (denied) return denied;
@@ -40,6 +43,8 @@ export async function GET(req) {
 }
 
 export async function POST(req) {
+  const blocked=expansionGuard();
+  if(blocked) return blocked;
   if (!db) return deny(503,'Servicio no disponible.');
   const denied = await requireAdmin(req,db,{ strict:true });
   if (denied) return denied;

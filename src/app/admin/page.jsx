@@ -1,5 +1,6 @@
 'use client';
 
+import {expansionEnabled} from '@/lib/expansion.mjs';
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { Lock, ShieldCheck, ArrowLeft, KeyRound, Loader2, CreditCard } from 'lucide-react';
@@ -971,9 +972,9 @@ export default function AdminPage() {
         <WhatsAppTab />
       )}
 
-      {activeTab === 'transfers' && <BranchTransfers products={products} />}
+      {expansionEnabled && activeTab === 'transfers' && <BranchTransfers products={products} />}
 
-      {activeTab === 'stock' && (
+      {expansionEnabled && activeTab === 'stock' && (
         <>
           <BranchInventory products={products} />
           <button type="button" className="btn-secondary" style={{ marginBottom: 16 }} onClick={() => setActiveTab('transfers')}>

@@ -1,5 +1,6 @@
 'use client';
 
+import {expansionEnabled} from '@/lib/expansion.mjs';
 import {useRef} from 'react';
 import {House, Store, Banknote, Users, Ellipsis, X, Truck, ArrowUpRight, CircleAlert, ChevronRight, Bell, Clock3} from 'lucide-react';
 import {branchTotals,methods} from '@/lib/supervisorBranches.mjs';
@@ -10,8 +11,8 @@ const primary=[
   {id:'stores',label:'Locales',icon:Store},
   {id:'cash',label:'Cajas',icon:Banknote},
   {id:'team',label:'Equipo',icon:Users}
-];
-const secondary=[{id:'shipments',label:'Mercadería',icon:Truck},{id:'alerts',label:'Alertas',icon:Bell}];
+].filter(t=>expansionEnabled||t.id!=='stores');
+const secondary=[{id:'shipments',label:'Mercadería',icon:Truck},{id:'alerts',label:'Alertas',icon:Bell}].filter(t=>expansionEnabled||t.id!=='shipments');
 export const operationTabs=[...primary,...secondary].map(t=>t.id);
 const when=iso=>new Date(iso).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
 const title={home:'Cobros de caja',stores:'Locales y plantas',cash:'Turnos y cierres',team:'Equipo y comisiones',shipments:'Mercadería entre locales',alerts:'Alertas'};
@@ -25,7 +26,7 @@ export function Navigation({tabs,active,go}) {
     <Icon size={19}/><span>{label}</span>{count!=null&&<small>{count}</small>}
   </button>;
   return <>
-    <nav className="dv-rail" aria-label="Supervisión">
+    <nav className="dv-rail" style={{"--nav-count":primary.length+1}} aria-label="Supervisión">
       <div className="dv-primary">{primary.map(button)}</div>
       <div className="dv-extra">{extra.map(button)}</div>
       <button type="button" className="dv-more" aria-haspopup="dialog" aria-current={extra.some(t=>t.id===active)?'page':undefined}
@@ -77,11 +78,11 @@ export default function Operations({snapshot,tab,go,selected,onSelect,money,hidd
   return <div className="dv-ops">
     <div className="dv-line dv-heading">
       <h2>{title[tab]}</h2>
-      {legacy?<strong>Principal</strong>:<select aria-label="Filtrar por local" value={scope} onChange={e=>onSelect(e.target.value)}>
+      {legacy||!expansionEnabled?<strong>Principal</strong>:<select aria-label="Filtrar por local" value={scope} onChange={e=>onSelect(e.target.value)}>
         <option value="all">Todos los locales</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}
       </select>}
     </div>
-    {legacy&&tab!=='shipments'&&<small>Solo Principal · Los tickets actuales no distinguen planta. Bebés está pendiente de habilitación.</small>}
+    {expansionEnabled&&legacy&&tab!=='shipments'&&<small>Solo Principal · Los tickets actuales no distinguen planta. Bebés está pendiente de habilitación.</small>}
     {home&&<>
       <section className="dv-lead">
         <div><span className="sv-label">Venta presencial · {range}</span>
@@ -93,11 +94,11 @@ export default function Operations({snapshot,tab,go,selected,onSelect,money,hidd
       </section>
       <div className="dv-quick">
         <button onClick={()=>go('cash')}><Clock3 size={17}/>{totals.pending} por cobrar</button>
-        {!legacy&&<button onClick={()=>go('shipments')}><Truck size={17}/>{moves.reduce((s,t)=>s+(['sent','partial'].includes(t.state)?t.outstanding:0),0)} en tránsito</button>}
+        {expansionEnabled&&!legacy&&<button onClick={()=>go('shipments')}><Truck size={17}/>{moves.reduce((s,t)=>s+(['sent','partial'].includes(t.state)?t.outstanding:0),0)} en tránsito</button>}
         <button onClick={()=>go('alerts')} className={alerts.length?'dv-flag':''}><Bell size={17}/>{alerts.length} alertas</button>
       </div>
     </>}
-    {(home||tab==='stores')&&<>
+    {expansionEnabled&&(home||tab==='stores')&&<>
       {headline('Ventas por local','stores')}
       <div className="dv-stores">{visible.map(b=><section className="sv-panel" key={b.id}>
         <div className="dv-line"><h3>{b.name}</h3><span className={'dv-state '+(b.shift?'dv-open':'')}>{!b.enabled?'En prueba':b.shift?'Caja abierta':'Sin turno abierto'}</span></div>
@@ -139,7 +140,7 @@ export default function Operations({snapshot,tab,go,selected,onSelect,money,hidd
       {!totals.team.length&&<p>Sin tickets cobrados en el período.</p>}
       {totals.team.slice(0,home?3:undefined).map((p,i)=><div className="dv-person" key={p.id||'none'}>
         <span>{String(i+1).padStart(2,'0')}</span><div><strong>{p.name}</strong><small>{p.count} tickets · Comisión {money(p.commission)}</small></div><b>{money(p.total)}</b>
-        {!home&&visible.flatMap(b=>b.team.filter(x=>x.id===p.id).map(x=><small key={b.id}>{b.name} · {money(x.total)} vendidos · {money(x.commission)} de comisión</small>))}
+        {expansionEnabled&&!home&&visible.flatMap(b=>b.team.filter(x=>x.id===p.id).map(x=><small key={b.id}>{b.name} · {money(x.total)} vendidos · {money(x.commission)} de comisión</small>))}
       </div>)}
     </section>}
     {tab==='shipments'&&<section className="sv-panel"><h3>Remitos abiertos ahora</h3>

@@ -1,5 +1,6 @@
 'use client';
 
+import {expansionEnabled} from '@/lib/expansion.mjs';
 import BranchTransfers from '@/components/BranchTransfers';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScanLine, Search, Trash2, Minus, Plus, Printer, Loader2, X, LogOut, CheckCircle2, AlertTriangle, Delete } from 'lucide-react';
@@ -72,6 +73,10 @@ async function sectionApi(token, options = {}) {
 }
 
 export default function SeccionPage() {
+  return expansionEnabled ? <EnabledSectionPage /> : <main>Este puesto no está habilitado.</main>;
+}
+
+function EnabledSectionPage() {
   const [token, setToken] = useState('');
   const [section, setSection] = useState(null);
   const [products, setProducts] = useState([]);

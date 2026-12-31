@@ -1,3 +1,4 @@
+import {expansionGuard} from '@/lib/expansion.mjs';
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/adminAuth';
 import { supabaseAdmin as db, deny } from '@/lib/staffAuth';
@@ -7,6 +8,8 @@ const project = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://revrbrr
 const publicKey = process.env.DV_LICENSE_PUBLIC_KEY;
 const fields = 'id,name,address,capacity,created_at';
 export async function GET(req) {
+  const blocked=expansionGuard();
+  if(blocked) return blocked;
   if (!db) return deny(503, 'Servicio no disponible.');
   const denied = await requireAdmin(req, db, { strict: true });
   if (denied) return denied;
@@ -16,6 +19,8 @@ export async function GET(req) {
 }
 
 export async function POST(req) {
+  const blocked=expansionGuard();
+  if(blocked) return blocked;
   if (!db) return deny(503, 'Servicio no disponible.');
   const denied = await requireAdmin(req, db, { strict: true });
   if (denied) return denied;

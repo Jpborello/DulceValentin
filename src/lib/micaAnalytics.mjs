@@ -1,3 +1,4 @@
+import {expansionEnabled} from './expansion.mjs';
 import {money,salesReport,stockReport} from './micaReports.mjs';
 import {commissionOf} from './sellerCommission.mjs';
 import {shift,days} from './micaIntent.mjs';
@@ -124,6 +125,7 @@ export function aliasReport(head,rows,aliases){
 }
 
 export async function report(db,p){
+  if(!expansionEnabled && (p.kind==='remitos'||p.scope==='bebes'))return 'Ese informe no está habilitado.';
   const head=dates(p.from,p.to),k=p.kind;
   const catalog=()=>read(db,'products','name,code,stock,is_active');
   if(k==='stock'||k==='agotados')return stockReport(await catalog(),k==='agotados'?0:p.limit);
@@ -148,7 +150,7 @@ export async function report(db,p){
     const {branches}=await loadSupervisorBranches(db,p.from,p.to);
     const selected=branches.filter(b=>p.scope==='todos'||b.id===p.scope);
     if(!selected.length)throw Error('Sucursal no disponible');
-    const out=['Tickets de caja por local · '+head,'No incluye el libro manual ni los pedidos web.'];
+    const out=[(expansionEnabled?'Tickets de caja por local':'Tickets de caja')+' · '+head,'No incluye el libro manual ni los pedidos web.'];
     for(const b of selected){
       out.push(b.name+(b.enabled?'':' · cobro deshabilitado'));
       if(k==='cajas'){
@@ -157,7 +159,10 @@ export async function report(db,p){
         for(const c of b.closes)out.push(new Date(c.closed_at).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'})+' · diferencia '+money(Number(c.difference)));
       }else{
         out.push(b.count+' tickets · '+money(b.total)+' · '+b.units+' unidades',b.count?'Ticket promedio '+money(b.total/b.count):'Sin tickets cobrados.');
-        if(k==='locales')out.push(...b.floors.map(f=>f.name+' · '+money(f.total)),...Object.entries(b.payments).map(([m,n])=>m+' · '+money(n)));
+        if(k==='locales'){
+          if(expansionEnabled)out.push(...b.floors.map(f=>f.name+' · '+money(f.total)));
+          out.push(...Object.entries(b.payments).map(([m,n])=>m+' · '+money(n)));
+        }
       }
     }
     if(k==='cajas'&&p.scope==='todos'){

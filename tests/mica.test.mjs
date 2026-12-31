@@ -29,6 +29,15 @@ import {plan,interpret} from '../src/lib/micaIntent.mjs';
 import {movementReport,balances} from '../src/lib/micaAnalytics.mjs';
 import {questions} from '../src/lib/micaReports.mjs';
 const today='2026-12-17';
+test('Con expansión pausada se conservan cobros, stock, alias y caja del local actual',async()=>{
+  const {expansionEnabled,expansionGuard}=await import('../src/lib/expansion.mjs');
+  if(expansionEnabled)return;
+  assert.equal(expansionGuard().status,403);
+  assert.equal(plan({kind:'remitos'},today),null);
+  assert.equal(plan({kind:'tickets',scope:'bebes'},today),null);
+  for(const kind of ['locales','cajas','stock','alias','aliasExcel','web','comisiones'])
+    assert.equal(plan({kind},today).kind,kind);
+});
 const offline=()=>{throw Error('No se esperaba un llamado a IA')};
 test('Todos los accesos rápidos funcionan sin IA',async()=>{
   for(const [kind,q] of Object.entries(questions)) assert.equal((await interpret(q,null,today,offline)).kind,kind);

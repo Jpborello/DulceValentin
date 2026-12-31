@@ -1,3 +1,4 @@
+import {expansionEnabled} from '@/lib/expansion.mjs';
 import { updateTerminal } from '@/lib/terminalPlan.mjs';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
@@ -64,7 +65,7 @@ export async function GET(req) {
     // 4. Cajas de sección y qué vendedoras tienen código (nunca el código en sí)
     let sections = [];
     let sellersWithCode = [];
-    try {
+    if (expansionEnabled) try {
       sections = (await getSections(supabaseAdmin)).map(({ tokenHash, ...s }) => ({ ...s, linked: !!tokenHash, label: sectionLabel(s) }));
       sellersWithCode = Object.keys(await getSellerCodes(supabaseAdmin));
     } catch (_) {}
@@ -91,6 +92,8 @@ export async function POST(req) {
   try {
     const body = await req.json();
     const { action } = body;
+    if (!expansionEnabled && ['saveSection','sectionLink','setSellerCode'].includes(action))
+      return NextResponse.json({error:'Puestos adicionales no habilitados.'},{status:403});
 
     // A. AGREGAR CAJERO
     if (action === 'addCashier') {
@@ -249,6 +252,7 @@ export async function POST(req) {
 
     // E. ANULAR VENTA DESDE EL POS
     if (action === 'voidSale') {
+      if (!expansionEnabled && body.branch !== 'principal') return NextResponse.json({error:'Local no habilitado.'},{status:403});
       const { orderId } = body;
       if (!orderId) return NextResponse.json({ error: 'Falta orderId.' }, { status: 400 });
 

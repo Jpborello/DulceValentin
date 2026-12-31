@@ -1,4 +1,5 @@
 import {questions} from './micaReports.mjs';
+import {expansionEnabled} from './expansion.mjs';
 
 export const shift=(date,n)=>new Date(Date.parse(date+'T00:00:00Z')+86400000*n).toISOString().slice(0,10);
 export const days=(from,to)=>1+(Date.parse(to)-Date.parse(from))/86400000;
@@ -27,6 +28,7 @@ export function plan(raw,today){
   if(['alias','aliasExcel','limites','stock','agotados','remitos'].includes(kind) && (from!==today||to!==today))return null;
   if(kind==='reponer' && to!==today)return null;
   const scope=raw.scope || 'todos';
+  if(!expansionEnabled && scope==='bebes')return null;
   if(!['todos','principal','bebes'].includes(scope))return null;
   if(scope!=='todos' && !['tickets','locales','top','cajas'].includes(kind))return null;
   const limit=raw.limit ?? (kind==='stock'?3:10);

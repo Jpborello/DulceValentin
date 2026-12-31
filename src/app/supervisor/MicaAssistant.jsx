@@ -10,7 +10,7 @@ import './mica.css';
 const sections=[
   ['Ventas','dia','comparar','mejor','ranking','lider','tickets','locales'],
   ['Administración','comisiones','gastos','cajas','alias','limites','aliasExcel','web','anulaciones'],
-  ['Mercadería','stock','agotados','top','quietos','reponer','remitos']
+  ['Mercadería','stock','agotados','top','quietos','reponer',...(questions.remitos?['remitos']:[])]
 ];
 
 const welcomeKey='dv.mica.welcome.v1';
@@ -25,7 +25,7 @@ function Welcome({choose}){
   function listen(){
     const synth=window.speechSynthesis;
     if(playing){speech.current=null;synth.cancel();setPlaying(false);return;}
-    const message=new SpeechSynthesisUtterance('¡Hola, Mica! '+intro+' '+instructions+' También podés escribir o elegir uno de los veinte informes.');
+    const message=new SpeechSynthesisUtterance('¡Hola, Mica! '+intro+' '+instructions+' También podés escribir o elegir un informe.');
     message.lang='es-AR';
     const voices=synth.getVoices();
     const voice=voices.find(v=>v.lang==='es-AR')||voices.find(v=>v.lang.startsWith('es'));
@@ -222,7 +222,7 @@ export default function MicaAssistant(){
         <button aria-label="Cerrar" onClick={()=>dialog.current.close()}><X size={20}/></button>
       </div>
       {welcome?<Welcome choose={q=>{setWelcome(false);setMenu(false);if(q)ask(q);}}/>:<>
-      <button className="mica-toggle" disabled={!!status} aria-expanded={menu} onClick={()=>setMenu(!menu)}><LayoutGrid size={17}/>{menu?'Volver al chat':'Explorar 20 informes'}</button>
+      <button className="mica-toggle" disabled={!!status} aria-expanded={menu} onClick={()=>setMenu(!menu)}><LayoutGrid size={17}/>{menu?'Volver al chat':'Explorar '+Object.keys(questions).length+' informes'}</button>
       {menu && <div className="mica-options">
         <h2>¿Qué querés revisar?</h2>
         {sections.map(([name,...keys])=><section key={name}><h3>{name}</h3>

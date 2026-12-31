@@ -1,5 +1,6 @@
 'use client';
 
+import {expansionEnabled} from '@/lib/expansion.mjs';
 import { FEATURES } from '@/lib/features';
 import {
   Barcode,
@@ -32,7 +33,7 @@ export default function AdminTabsNav({ activeTab, onTabChange }) {
     { id: 'settings', label: '💳 Alias de Transferencia', icon: CreditCard },
     { id: 'newProduct', label: '➕ Nuevo Producto', icon: PlusCircle },
     { id: 'stock', label: 'Control de Stock', icon: Package },
-    { id: 'transfers', label: 'Pedidos y envíos de mercadería', icon: Truck },
+    ...(expansionEnabled ? [{ id: 'transfers', label: 'Pedidos y envíos de mercadería', icon: Truck }] : []),
     { id: 'suppliers', label: 'Anotador de Proveedores', icon: NotebookPen },
     { id: 'prices', label: 'Cambio de Precios', icon: DollarSign },
     { id: 'bulk', label: 'Carga Masiva (CSV)', icon: FileSpreadsheet },

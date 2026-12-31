@@ -1,3 +1,4 @@
+import {expansionEnabled} from './expansion.mjs';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { FEATURES } from '@/lib/features';
@@ -39,6 +40,7 @@ export async function getStaff(req, roles = ['admin', 'cajera', 'vendedora']) {
   const {data:roster,error:rosterError}=await supabaseAdmin.rpc('branch_roster',{work_day:argentinaDayRange().day});
   const place=roster?.find(p=>p.person===staff.id);
   if (rosterError || !place) return { response: deny(503,'No se pudo verificar el local de la caja.') };
+  if (!expansionEnabled && place.branch !== 'principal') return {response:deny(403,'Local no habilitado.')};
   if (!place.enabled) return {response:deny(403,'Este local aún no está habilitado para cobrar.')};
   const selected=req.headers.get('x-pos-branch');
   if (selected && selected!==place.branch) return {response:deny(409,'Cambió tu local. Recargá la caja antes de continuar.')};

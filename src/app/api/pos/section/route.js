@@ -1,3 +1,4 @@
+import {expansionGuard} from '@/lib/expansion.mjs';
 import { transferService } from '@/lib/transferService';
 import { NextResponse } from 'next/server';
 import { supabaseAdmin, deny } from '@/lib/staffAuth';
@@ -49,6 +50,8 @@ async function identify(section, code) {
 }
 
 export async function GET(req) {
+  const blocked=expansionGuard();
+  if(blocked) return blocked;
   const { section, response } = await resolveSection(req);
   if (response) return response;
 
@@ -64,6 +67,8 @@ export async function GET(req) {
 }
 
 export async function POST(req) {
+  const blocked=expansionGuard();
+  if(blocked) return blocked;
   const { section, response } = await resolveSection(req);
   if (response) return response;
 
